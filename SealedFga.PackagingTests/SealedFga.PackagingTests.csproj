@@ -9,6 +9,13 @@
     <RootNamespace>SealedFga.PackagingTests</RootNamespace>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- xUnit1051 wants TestContext.Current.CancellationToken threaded through every awaited call.
+         These tests bound their own waits, so the extra argument would only add noise. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <!-- No lock file here: it would record the content hash of the locally packed SealedFga
+         packages, which changes on every pack. nuget.config's source mapping pins where they
+         come from instead. -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
 
     <!-- Inspect the generator output on disk for debugging. -->
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
@@ -27,7 +34,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNetTestSdkVersion)" />
-    <PackageReference Include="xunit" Version="$(XunitVersion)" />
+    <PackageReference Include="xunit.v3" Version="$(XunitVersion)" />
     <PackageReference Include="xunit.runner.visualstudio" Version="$(XunitRunnerVisualStudioVersion)" />
     <PackageReference Include="Shouldly" Version="$(ShouldlyVersion)" />
 

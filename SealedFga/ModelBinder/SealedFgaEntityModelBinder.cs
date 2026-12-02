@@ -75,7 +75,13 @@ public class SealedFgaEntityModelBinder(Type dbContextType)
         }
 
         // Convert "raw" string ID into strongly typed ID, e.g. "15ff5687-3f4d-4cae-8a19-68670e5cdff2" -> SecretEntityId(...)
-        var parsedId = IdUtil.ParseId(idType.ParameterInfo.ParameterType, parameterVal);
+        object parsedId;
+        try {
+            parsedId = IdUtil.ParseId(idType.ParameterInfo.ParameterType, parameterVal);
+        } catch (Exception ex) when (ex is FormatException or OverflowException) {
+            // The caller's input, not a server fault: surface it as a 400 instead of a 500.
+            throw new FgaInvalidIdException(idType.ParameterInfo.ParameterType, ex);
+        }
 
         // Retrieve the OpenFGA ID tuple string from the ID object, e.g. SecretEntityId(...) -> "secret:15ff5687-3f4d-4cae-8a19-68670e5cdff2"
         var openFgaIdTupleStringMethod =

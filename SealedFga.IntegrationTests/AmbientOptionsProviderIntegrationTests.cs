@@ -128,6 +128,38 @@ public class AmbientOptionsProviderIntegrationTests(OpenFgaFixture fga) {
         held.Select(r => r.AsOpenFgaString()).ShouldBe(["can_edit"]);
     }
 
+    /// <summary>Hands out a direct <c>can_view</c> grant, but only when asked about <c>can_edit</c>.</summary>
+    private sealed class RelationGatedAmbientProvider : ISealedFgaAmbientOptionsProvider {
+        public ValueTask<SealedFgaQueryOptions?> GetCheckOptionsAsync<TObjId>(
+            ISealedFgaUser user,
+            ISealedFgaRelation<TObjId> relation,
+            TObjId objectId,
+            CancellationToken cancellationToken = default
+        ) where TObjId : ISealedFgaTypeId<TObjId>
+            => ValueTask.FromResult(
+                relation.AsOpenFgaString() == "can_edit" && objectId is TestObjectId obj
+                    ? new SealedFgaQueryOptions {
+                        ContextualTuples = [SealedFgaContextualTuple.Of(user, new ObjRelation("can_view"), obj)],
+                    }
+                    : null
+            );
+    }
+
+    [Fact]
+    public async Task List_relations_resolves_the_ambient_provider_per_relation() {
+        var obj = TestObjectId.New();
+        var user = new TestUserId("ambient-per-relation");
+        var service = ServiceWith(new RelationGatedAmbientProvider());
+
+        // can_edit comes first: sharing its ambient answer with the other candidates would hand
+        // can_view a grant the provider only issued for the can_edit question.
+        ISealedFgaRelation<TestObjectId>[] candidates = [new ObjRelation("can_edit"), new ObjRelation("can_view")];
+        var held = await service.ListRelationsAsync(user, candidates, obj);
+
+        held.ShouldBeEmpty();
+        (await service.CheckAsync(user, new ObjRelation("can_view"), obj)).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task No_provider_leaves_behavior_unchanged() {
         var parent = TestParentId.New();

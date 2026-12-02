@@ -40,23 +40,18 @@ public readonly partial record struct UserEntityId : ISealedFgaTypeId<UserEntity
     /// <inheritdoc />
     public static string OpenFgaTypeName => "user";
 
-    /// <summary>
-    ///     Creates a new instance of <see cref="UserEntityId"/> with a generated value.
-    /// </summary>
-    public static UserEntityId New()
-    {
-        return new UserEntityId("");
-    }
+    // No New() is generated for string-backed IDs: there is no meaningful generated
+    // value, and an empty one is not a valid OpenFGA ID.
 
     /// <inheritdoc />
     public static UserEntityId Parse(string val)
     {
-        return new UserEntityId(val);
+        return new UserEntityId(IdUtil.EnsureValidStringId(val));
     }
 
     /// <inheritdoc />
     public string AsOpenFgaIdTupleString()
-        => $"{OpenFgaTypeName}:{ToString()}";
+        => $"{OpenFgaTypeName}:{IdUtil.EnsureValidStringId(Value)}";
 
     /// <inheritdoc />
     public override string ToString()

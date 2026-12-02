@@ -85,7 +85,7 @@ public static class SealedFgaOutboxDrainer {
             changed++;
         }
 
-        changed += await ExecuteSegmentsAsync(plan.Segments, fgaService, now, ct);
+        changed += await ExecuteSegmentsAsync(plan.Segments, fgaService, now, maxAttempts, ct);
 
         await context.SaveChangesAsync(ct);
         return changed;
@@ -176,6 +176,7 @@ public static class SealedFgaOutboxDrainer {
         List<DrainSegment> segments,
         SealedFgaService fgaService,
         DateTime now,
+        int maxAttempts,
         CancellationToken ct
     ) {
         var changed = 0;
@@ -186,8 +187,14 @@ public static class SealedFgaOutboxDrainer {
         var fenceBlockedEntities = new Dictionary<string, (long RowId, DateTime NextAttemptUtc)>();
         var rowBlockedTargets = new Dictionary<string, (long RowId, DateTime NextAttemptUtc)>();
 
-        void MarkFailed(SealedFgaOutboxEntry row, string error) {
-            row.Attempts++;
+        void MarkFailed(SealedFgaOutboxEntry row, string error, bool rejected) {
+            // Only OpenFGA rejecting the operation itself may park a row. An unreachable or failing
+            // server says nothing about the row, and parking on it would turn an outage into
+            // permanently lost revocations — so those failures stop one short of the limit and
+            // keep retrying with backoff until the server is back.
+            row.Attempts = rejected
+                ? row.Attempts + 1
+                : Math.Min(row.Attempts + 1, Math.Max(0, maxAttempts - 1));
             row.LastError = error;
             row.NextAttemptUtc = now.Add(ComputeBackoff(row.Attempts));
             foreach (var entity in OutboxEntryMatching.IsFence(row)
@@ -258,7 +265,11 @@ public static class SealedFgaOutboxDrainer {
                                 var failure = failures.First(f => f.TupleKey.User == row.TupleUser
                                                                   && f.TupleKey.Relation == row.TupleRelation
                                                                   && f.TupleKey.Object == row.TupleObject);
-                                MarkFailed(row, failure.Error?.Message ?? "OpenFGA write failed.");
+                                MarkFailed(
+                                    row,
+                                    failure.Error?.Message ?? "OpenFGA write failed.",
+                                    IsRejection(failure.Error)
+                                );
                             }
                         } else {
                             MarkProcessed(row, now);
@@ -269,7 +280,7 @@ public static class SealedFgaOutboxDrainer {
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
                     // Request-level failure (transport/auth/...): every row in the group failed.
                     foreach (var row in applyRows) {
-                        MarkFailed(row, ex.Message);
+                        MarkFailed(row, ex.Message, IsRejection(ex));
                         changed++;
                     }
                 }
@@ -291,7 +302,7 @@ public static class SealedFgaOutboxDrainer {
                     await fgaService.DeleteAllRelationsForRawObjectAsync(fence.TargetId!, fence.TypeName!, ct);
                     MarkProcessed(fence, now);
                 } catch (Exception ex) when (ex is not OperationCanceledException) {
-                    MarkFailed(fence, ex.Message);
+                    MarkFailed(fence, ex.Message, IsRejection(ex));
                 }
 
                 changed++;
@@ -309,7 +320,7 @@ public static class SealedFgaOutboxDrainer {
         SealedFgaOutboxEntry row,
         SealedFgaService fgaService,
         DateTime now,
-        Action<SealedFgaOutboxEntry, string> markFailed,
+        Action<SealedFgaOutboxEntry, string, bool> markFailed,
         CancellationToken ct
     ) {
         try {
@@ -322,12 +333,21 @@ public static class SealedFgaOutboxDrainer {
             if (single.Count == 0) {
                 MarkProcessed(row, now);
             } else {
-                markFailed(row, single[0].Error?.Message ?? "OpenFGA write failed.");
+                markFailed(row, single[0].Error?.Message ?? "OpenFGA write failed.", IsRejection(single[0].Error));
             }
         } catch (Exception ex) when (ex is not OperationCanceledException) {
-            markFailed(row, ex.Message);
+            markFailed(row, ex.Message, IsRejection(ex));
         }
     }
+
+    /// <summary>
+    ///     Whether a failure means OpenFGA refused the operation itself (a malformed or
+    ///     model-incompatible tuple), as opposed to failing to serve the request. A fence surfaces
+    ///     a refused delete wrapped in an <see cref="Exceptions.FgaWriteException" />, hence the
+    ///     inner-exception check.
+    /// </summary>
+    private static bool IsRejection(Exception? error)
+        => error is FgaApiValidationError || error?.InnerException is FgaApiValidationError;
 
     private static void MarkProcessed(SealedFgaOutboxEntry row, DateTime now) {
         row.ProcessedAtUtc = now;

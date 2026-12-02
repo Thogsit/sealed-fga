@@ -1,8 +1,13 @@
 <Project>
   <PropertyGroup>
-    <SealedFgaVersion>0.7.0</SealedFgaVersion>
+    <!-- Commit packages.lock.json so every restore resolves the exact, hash-checked package set;
+         CI restores with locked-mode and fails on any drift. After changing a version here, restore the
+         solution with the force-evaluate switch (see README) and commit the updated lock files. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+
+    <SealedFgaVersion>0.8.0</SealedFgaVersion>
     <MicrosoftCodeAnalysisVersion>4.14.0</MicrosoftCodeAnalysisVersion>
-    <OpenFgaSdkVersion>0.10.0</OpenFgaSdkVersion>
+    <OpenFgaSdkVersion>0.10.5</OpenFgaSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>10.0.10</MicrosoftEntityFrameworkCoreVersion>
     <!-- Only the SealedFga.Npgsql package; kept in step with the Npgsql that
          Npgsql.EntityFrameworkCore.PostgreSQL resolves in SealedFga.IntegrationTests. -->
@@ -11,12 +16,12 @@
 
     <!-- Test tooling -->
     <MicrosoftNetTestSdkVersion>17.12.0</MicrosoftNetTestSdkVersion>
-    <XunitVersion>2.9.3</XunitVersion>
-    <XunitRunnerVisualStudioVersion>2.8.2</XunitRunnerVisualStudioVersion>
+    <XunitVersion>3.2.2</XunitVersion>
+    <XunitRunnerVisualStudioVersion>3.1.5</XunitRunnerVisualStudioVersion>
     <ShouldlyVersion>4.2.1</ShouldlyVersion>
     <MicrosoftAspNetCoreMvcTestingVersion>10.0.8</MicrosoftAspNetCoreMvcTestingVersion>
-    <VerifyXunitVersion>28.9.0</VerifyXunitVersion>
+    <VerifyXunitVersion>32.0.1</VerifyXunitVersion>
     <VerifySourceGeneratorsVersion>2.5.0</VerifySourceGeneratorsVersion>
-    <TestcontainersVersion>4.13.0</TestcontainersVersion>
+    <TestcontainersVersion>4.17.0</TestcontainersVersion>
   </PropertyGroup>
 </Project>

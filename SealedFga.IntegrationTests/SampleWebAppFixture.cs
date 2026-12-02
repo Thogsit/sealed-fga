@@ -32,7 +32,7 @@ namespace SealedFga.IntegrationTests;
 ///     Tests then exercise the endpoints over HTTP through the full model-binding + authorization pipeline.
 /// </summary>
 public sealed class SampleWebAppFixture : IAsyncLifetime {
-    private readonly IContainer _container = new ContainerBuilder("openfga/openfga:v1.15.1")
+    private readonly IContainer _container = new ContainerBuilder("openfga/openfga:v1.23.0")
                                             .WithCommand("run")
                                             .WithPortBinding(8080, true)
                                             .WithWaitStrategy(
@@ -49,7 +49,7 @@ public sealed class SampleWebAppFixture : IAsyncLifetime {
 
     public HttpClient CreateClient() => _factory.CreateClient();
 
-    public async Task InitializeAsync() {
+    public async ValueTask InitializeAsync() {
         await _container.StartAsync();
         ApiUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(8080)}";
 
@@ -117,7 +117,7 @@ public sealed class SampleWebAppFixture : IAsyncLifetime {
         await SealedFgaOutboxDrainer.DrainOnceAsync(context, fgaService, batchSize: 100, maxAttempts: 10);
     }
 
-    public async Task DisposeAsync() {
+    public async ValueTask DisposeAsync() {
         if (_factory is not null) {
             await _factory.DisposeAsync();
         }

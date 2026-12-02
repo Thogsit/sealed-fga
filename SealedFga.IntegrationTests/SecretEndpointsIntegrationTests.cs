@@ -151,6 +151,24 @@ public class SecretEndpointsIntegrationTests(SampleWebAppFixture fixture) {
     }
 
     [Fact]
+    public async Task GetSecretById_unauthorized_does_not_describe_the_denied_check() {
+        var client = fixture.CreateClient();
+
+        var response = await client.GetAsync($"/secrets/{Secret3Id}");
+
+        (await response.Content.ReadAsStringAsync()).ShouldBe("Forbidden");
+    }
+
+    [Fact]
+    public async Task GetSecretById_with_a_malformed_id_returns_400() {
+        var client = fixture.CreateClient();
+
+        var response = await client.GetAsync("/secrets/not-a-guid");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task GetSecretById_without_user_claim_returns_401() {
         var client = fixture.CreateClient();
         client.DefaultRequestHeaders.Add(MockAuthenticationHandler.OmitUserClaimHeader, "true");

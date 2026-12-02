@@ -69,7 +69,7 @@ public sealed class OpenFgaFixture : IAsyncLifetime {
         ]
         """;
 
-    private readonly IContainer _container = new ContainerBuilder("openfga/openfga:v1.15.1")
+    private readonly IContainer _container = new ContainerBuilder("openfga/openfga:v1.23.0")
                                             .WithCommand("run")
                                             .WithPortBinding(8080, true)
                                             .WithWaitStrategy(
@@ -84,7 +84,7 @@ public sealed class OpenFgaFixture : IAsyncLifetime {
     public string AuthorizationModelId { get; private set; } = null!;
     public SealedFgaService Service => new(Client, Microsoft.Extensions.Options.Options.Create(new SealedFgaOptions()));
 
-    public async Task InitializeAsync() {
+    public async ValueTask InitializeAsync() {
         await _container.StartAsync();
         ApiUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(8080)}";
 
@@ -116,7 +116,7 @@ public sealed class OpenFgaFixture : IAsyncLifetime {
         });
     }
 
-    public async Task DisposeAsync() => await _container.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _container.DisposeAsync();
 }
 
 /// <summary>Shares one OpenFGA container across every integration-test class in the collection.</summary>

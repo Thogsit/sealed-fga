@@ -5,6 +5,8 @@ using System.Linq;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 using SealedFga.Attributes;
 using SealedFga.AuthModel;
 using SealedFga.Fga.Outbox;
@@ -40,6 +42,7 @@ public class SealedFgaSaveChangesProcessor {
     ///     process lifetime (annotations are compile-time constants).
     /// </summary>
     private static readonly ConcurrentDictionary<Type, EntitySyncPlan> SyncPlans = new();
+    private static readonly ConcurrentDictionary<Type, bool> WarnedDisconnectedTypes = new();
 
     /// <summary>
     ///     Main method that processes SealedFGA changes for a given DbContext, enqueuing outbox rows.
@@ -63,6 +66,7 @@ public class SealedFgaSaveChangesProcessor {
         // Build the outbox rows describing the intended OpenFGA changes
         var outboxEntries = new List<SealedFgaOutboxEntry>();
         foreach (var entry in sealedFgaEntries) {
+            WarnIfOriginalValuesUnknown(context, entry);
             ProcessSingleEntityEntry(entry, outboxEntries);
         }
 
@@ -73,6 +77,49 @@ public class SealedFgaSaveChangesProcessor {
         // Enqueue them in the same transaction as the entity changes; the background drainer applies
         // them to OpenFGA once the transaction has committed.
         context.Set<SealedFgaOutboxEntry>().AddRange(outboxEntries);
+    }
+
+    /// <summary>
+    ///     Warns (once per entity type) when a modified entity carries no usable original values.
+    ///     Relation changes are found by diffing current against original values, which only works
+    ///     for entities that were loaded and then changed. An entity handed to <c>Update()</c> or
+    ///     attached as <c>Modified</c> reports its new values as the originals too, so a changed
+    ///     relation produces no outbox rows and the old grant silently stays in OpenFGA.
+    /// </summary>
+    private static void WarnIfOriginalValuesUnknown(DbContext context, EntityEntry entry) {
+        var entityType = entry.Entity.GetType();
+        if (!HasUnknownOriginalValues(entry) || !WarnedDisconnectedTypes.TryAdd(entityType, true)) {
+            return;
+        }
+
+        context.GetService<ILoggerFactory>()
+               .CreateLogger<SealedFgaSaveChangesProcessor>()
+               .LogWarning(
+                    "Entity '{EntityType}' was saved as Modified without original values (Update() / "
+                    + "Attach on a detached instance), so SealedFGA cannot tell whether its relations "
+                    + "changed and syncs nothing for it. Load the entity and modify the tracked "
+                    + "instance, or enqueue the tuple changes explicitly. Logged once per entity type.",
+                    entityType.Name
+                );
+    }
+
+    /// <summary>
+    ///     The signature of a disconnected update: every non-key property is flagged modified, yet
+    ///     none differs from its original. A tracked change flags only what actually changed.
+    /// </summary>
+    internal static bool HasUnknownOriginalValues(EntityEntry entry) {
+        if (entry.State != EntityState.Modified) {
+            return false;
+        }
+
+        var plan = GetSyncPlan(entry.Entity.GetType());
+        if (!plan.IsTupleSource && plan.ScalarRelations.Count == 0 && plan.JoinRelations.Count == 0) {
+            return false;
+        }
+
+        var properties = entry.Properties.Where(p => !p.Metadata.IsPrimaryKey()).ToList();
+        return properties.Count > 0
+               && properties.All(p => p.IsModified && Equals(p.CurrentValue, p.OriginalValue));
     }
 
     /// <summary>

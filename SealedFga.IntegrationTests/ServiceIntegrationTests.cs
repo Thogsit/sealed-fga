@@ -86,6 +86,26 @@ public class ServiceIntegrationTests(OpenFgaFixture fga) {
     }
 
     [Fact]
+    public async Task DeleteAllRelationsForRawObject_purges_tuples_where_the_object_is_a_userset_subject() {
+        // "testparent:P#Member can_view testobject:O": P appears only inside a userset subject, which
+        // an exact-match read for "testparent:P" does not return. Left behind, the grant would
+        // resurface for whichever entity next gets P's ID.
+        var parent = TestParentId.New();
+        var obj = TestObjectId.New();
+        await fga.Service.WriteAsync([
+            SealedFgaTupleOperation.Of(
+                SealedFgaUserset<TestParentId>.From(parent, new ParentRelation("Member")),
+                new ObjRelation("can_view"),
+                obj
+            ),
+        ]);
+
+        await fga.Service.DeleteAllRelationsForRawObjectAsync(parent.AsOpenFgaIdTupleString(), "testparent");
+
+        (await fga.Client.Read(new ClientReadRequest { Object = obj.AsOpenFgaIdTupleString() })).Tuples.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task DeleteAllRelations_handles_more_tuples_than_a_single_read_page_and_write_batch() {
         // 150 tuples on one object exceeds both a single OpenFGA Read page and the per-Write
         // transaction limit (~100). Exercises paginated reads (find every stored tuple) and chunked

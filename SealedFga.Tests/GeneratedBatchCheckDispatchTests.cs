@@ -90,7 +90,7 @@ public sealed class GeneratedBatchCheckDispatchTests : IDisposable {
             new("large", "can_view", "9223372036854775807"),
             new("text", "can_view", "allowed"),
             new("number", "Member", "42"),
-            new("text", "CAN_VIEW", ""),
+            new("text", "CAN_VIEW", "other"),
         ];
         var svc = new FakeService();
         var fake = svc;

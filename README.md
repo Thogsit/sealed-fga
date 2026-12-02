@@ -35,7 +35,7 @@ readme: [SealedFga/Readme.md](./SealedFga/Readme.md).**
 - A running **OpenFGA** server, **minimum version v1.10.0** — SealedFGA applies tuple
   writes/deletes with the Write API's ignore semantics (`on_duplicate: ignore` /
   `on_missing: ignore`), which older servers reject. The compose file and the integration
-  tests pin `openfga/openfga:v1.15.1`.
+  tests pin `openfga/openfga:v1.23.0`.
 
 ## Repository layout
 
@@ -73,8 +73,16 @@ dotnet test SealedFga.IntegrationTests
 # 3. Packaging tests — consume SealedFga as the packed NuGet package
 #    (not part of the solution; see SealedFga.PackagingTests/README.md)
 dotnet pack SealedFga/SealedFga.csproj -c Debug -o SealedFga.PackagingTests/local-packages
-dotnet nuget locals global-packages --clear   # or: rm -rf ~/.nuget/packages/sealedfga
+dotnet pack SealedFga.Npgsql/SealedFga.Npgsql.csproj -c Debug -o SealedFga.PackagingTests/local-packages
+dotnet nuget locals global-packages --clear   # or: rm -rf ~/.nuget/packages/sealedfga*
 dotnet test SealedFga.PackagingTests/SealedFga.PackagingTests.csproj -c Debug
+```
+
+Package versions are pinned by the committed `packages.lock.json` files, and CI restores with
+`--locked-mode`. After changing a package version, regenerate and commit them:
+
+```bash
+dotnet restore SealedFga.slnx --force-evaluate
 ```
 
 ## Batch checks by type name

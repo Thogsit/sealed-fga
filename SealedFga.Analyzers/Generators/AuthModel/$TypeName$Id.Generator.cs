@@ -50,7 +50,7 @@ internal static class TypeNameIdGenerator {
 
                   /// <inheritdoc />
                   public string {{OpenFgaIdTupleStringMethodName}}()
-                      => $"{OpenFgaTypeName}:{ToString()}";
+                      => $"{OpenFgaTypeName}:{{{GetTupleIdExpression(idClassToGenerate)}}}";
 
                   /// <inheritdoc />
                   public override string ToString()
@@ -103,17 +103,26 @@ internal static class TypeNameIdGenerator {
         };
 
     /// <summary>
-    ///     The <c>New()</c> factory block, or a comment for integer-backed IDs where no synthetic
-    ///     value is sensible. String/Guid IDs generate a value; integer IDs are database-assigned
-    ///     (identity), so emitting <c>New()</c> returning e.g. <c>0</c> would hand out a dangerous
-    ///     "unset" ID — the method is omitted instead. Continuation lines are indented to the
-    ///     member column (4 spaces) so the substituted block lines up in the emitted source.
+    ///     The <c>New()</c> factory block, or a comment for ID kinds where no synthetic value is
+    ///     sensible. Only Guid IDs generate a value: integer IDs are database-assigned (identity),
+    ///     and a string ID has no meaningful generated value, so emitting <c>New()</c> returning
+    ///     <c>0</c> or <c>""</c> would hand out a dangerous "unset" ID — the method is omitted
+    ///     instead. Continuation lines are indented to the member column (4 spaces) so the
+    ///     substituted block lines up in the emitted source.
     /// </summary>
     private static string GetNewMethodBlock(IdClassToGenerateData idClassToGenerate) {
         if (idClassToGenerate.Type is SealedFgaTypeIdType.Int or SealedFgaTypeIdType.Long) {
             return string.Join("\n    ", new List<string> {
                     "// No New() is generated for integer-backed IDs: their values are database-assigned",
                     "// (identity); a synthetic value such as 0 would be a dangerous \"unset\" ID.",
+                }
+            );
+        }
+
+        if (idClassToGenerate.Type is SealedFgaTypeIdType.String) {
+            return string.Join("\n    ", new List<string> {
+                    "// No New() is generated for string-backed IDs: there is no meaningful generated",
+                    "// value, and an empty one is not a valid OpenFGA ID.",
                 }
             );
         }
@@ -173,6 +182,16 @@ internal static class TypeNameIdGenerator {
         };
     }
 
+    /// <summary>
+    ///     The expression producing the ID part of the OpenFGA tuple string. String-backed IDs are
+    ///     validated here as well as in <c>Parse</c>: the constructor has to stay permissive (EF
+    ///     materializes rows through it), so this is the one place every tuple passes through.
+    /// </summary>
+    private static string GetTupleIdExpression(IdClassToGenerateData idClassToGenerate)
+        => idClassToGenerate.Type is SealedFgaTypeIdType.String
+            ? "IdUtil.EnsureValidStringId(Value)"
+            : "ToString()";
+
     /// <summary>Human-readable description of the <c>default</c> instance's value for the hazard doc.</summary>
     private static string GetDefaultValueDescription(IdClassToGenerateData idClassToGenerate) {
 #pragma warning disable CS8524
@@ -192,20 +211,19 @@ internal static class TypeNameIdGenerator {
 #pragma warning restore CS8524
         {
             SealedFgaTypeIdType.Guid => $"Guid.Parse({attrName})",
-            SealedFgaTypeIdType.String => attrName,
+            SealedFgaTypeIdType.String => $"IdUtil.EnsureValidStringId({attrName})",
             SealedFgaTypeIdType.Int => $"int.Parse({attrName}, CultureInfo.InvariantCulture)",
             SealedFgaTypeIdType.Long => $"long.Parse({attrName}, CultureInfo.InvariantCulture)",
         };
     }
 
     /// <summary>
-    ///     The generated <c>New()</c> value expression. Only reached for String/Guid IDs;
-    ///     integer-backed IDs omit <c>New()</c> entirely (see <see cref="GetNewMethodBlock" />).
+    ///     The generated <c>New()</c> value expression. Only reached for Guid IDs; integer- and
+    ///     string-backed IDs omit <c>New()</c> entirely (see <see cref="GetNewMethodBlock" />).
     /// </summary>
     private static string GetNewFunction(IdClassToGenerateData idClassToGenerate)
         => idClassToGenerate.Type switch {
             SealedFgaTypeIdType.Guid => "Guid.NewGuid()",
-            SealedFgaTypeIdType.String => "\"\"",
             _ => throw new ArgumentOutOfRangeException(nameof(idClassToGenerate)),
         };
 }

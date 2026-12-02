@@ -42,17 +42,20 @@ public static class GeneratorTestHarness {
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
     }
 
+    // Every assembly the test host can load, not just those loaded so far: which assemblies happen
+    // to be loaded when this initializer runs depends on test ordering, and generated code that
+    // references e.g. EF Core must compile regardless.
     private static readonly IReadOnlyList<MetadataReference> References =
-        AppDomain.CurrentDomain.GetAssemblies()
-                 .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location))
-                 .Select(a => (MetadataReference) MetadataReference.CreateFromFile(a.Location))
-                 // Guarantee the SealedFga runtime assembly (attributes/enums the generator reads) is present.
-                 .Append(MetadataReference.CreateFromFile(typeof(SealedFgaTypeIdAttribute).Assembly.Location))
-                 .Distinct()
-                 .ToList();
+        ((string) AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        // Guarantee the SealedFga runtime assembly (attributes/enums the generator reads) is present.
+        .Append(typeof(SealedFgaTypeIdAttribute).Assembly.Location)
+        .Distinct()
+        .Select(path => (MetadataReference) MetadataReference.CreateFromFile(path))
+        .ToList();
 
     /// <summary>
-    ///     Builds the standard in-memory test compilation (current-domain references plus the SealedFga
+    ///     Builds the standard in-memory test compilation (every loadable assembly plus the SealedFga
     ///     runtime assembly) over one source text — shared by the generator driver and the analyzer tests.
     /// </summary>
     public static CSharpCompilation CreateCompilation(string source)

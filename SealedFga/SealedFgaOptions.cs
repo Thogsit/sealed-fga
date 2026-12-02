@@ -29,6 +29,14 @@ public class SealedFgaOptions {
     public string UserClaimType { get; set; } = "open_fga_user";
 
     /// <summary>
+    ///     Whether the 401/403/404 responses written by the SealedFGA exception middleware carry the
+    ///     exception message. Off by default: the messages name the caller's OpenFGA subject, the
+    ///     relation that was checked and the object ID, which describes the authorization model to
+    ///     whoever was just denied. The detail is always logged. Enable it for local development.
+    /// </summary>
+    public bool ExposeErrorDetails { get; set; }
+
+    /// <summary>
     ///     Whether the built-in background outbox drainer should run. When <c>true</c> (default), a
     ///     hosted service periodically applies queued relation changes to OpenFGA. Set to <c>false</c>
     ///     to disable it and drive <c>SealedFgaOutboxDrainer</c> yourself (e.g. in tests or a separate
@@ -117,8 +125,14 @@ public class SealedFgaOptions {
     public int OutboxBatchSize { get; set; } = 100;
 
     /// <summary>
-    ///     Maximum number of apply attempts before an outbox row is left as permanently failed
-    ///     (still retained for inspection, no longer retried).
+    ///     How many times OpenFGA may <b>reject</b> an outbox row (a malformed or
+    ///     model-incompatible tuple) before the row is parked: retained for inspection, no longer
+    ///     retried until requeued via <c>RequeueParkedSealedFgaOutboxRowsAsync</c>.
+    ///     <para>
+    ///         Failures that say nothing about the row — OpenFGA unreachable, erroring, or refusing
+    ///         the credentials — never park it: they are retried with backoff for as long as it
+    ///         takes, so an outage cannot turn into permanently lost revocations.
+    ///     </para>
     /// </summary>
     public int OutboxMaxAttempts { get; set; } = 10;
 
