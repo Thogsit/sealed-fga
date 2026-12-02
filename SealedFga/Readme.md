@@ -86,6 +86,21 @@ values and the characters `:`, `#`, `*` and whitespace are rejected with a `Form
 because they are OpenFGA syntax — `user:*` is the public wildcard and `agency:x#Member` a userset.
 Only Guid IDs get a generated `New()`; integer and string IDs have no meaningful generated value.
 
+The public wildcard is therefore never reachable from a value; you name it in code with
+`SealedFgaWildcard<TUserId>.Instance`, which is an `ISealedFgaUser` like any ID and takes its type
+name from `TUserId`. For types your model accepts as a wildcard somewhere (`define viewer: [user, user:*]`)
+the generator also emits a `Wildcard` shortcut on the ID:
+
+```csharp
+await fga.WriteAsync(UserEntityId.Wildcard, WidgetEntityIdPermissions.can_view, widgetId); // user:*
+db.EnqueueFgaDelete(UserEntityId.Wildcard, WidgetEntityIdPermissions.can_view, widgetId);
+```
+
+All wildcard instances of one ID type are equal, so they work in tuple-operation sets and mock
+verifications. Reading back, `ListUsersAsync` reports a wildcard grant as `HasWildcard` rather
+than as a user. Purging a single user (`DeleteObjectFromOpenFgaIncludingAllRelations(userId)`)
+leaves `user:*` grants in place; purging the object removes them.
+
 ## 3. Mark your entities
 
 Three declaration shapes are supported: two attribute annotations for tuples that mirror FK
@@ -298,6 +313,9 @@ db.EnqueueFgaDelete(userId, WidgetEntityIdPermissions.can_view, widgetId);
 db.EnqueueFgaWrite(
     SealedFgaUserset<OwnerEntityId>.From(ownerId, OwnerEntityIdGroups.Member),
     WidgetEntityIdPermissions.can_view, widgetId);
+
+// The public wildcard (user:*), see "String-backed IDs" above
+db.EnqueueFgaWrite(UserEntityId.Wildcard, WidgetEntityIdPermissions.can_view, widgetId);
 
 // Batches, for 1,000+-row fan-outs
 db.EnqueueFga(

@@ -267,6 +267,19 @@ public class SealedFgaSourceGenerator : IIncrementalGenerator {
         context.AddSource(dispatchFile.FileName, dispatchFile.BuildFullFileContent());
     }
 
+    /// <summary>
+    ///     Whether any relation in the model directly accepts <c>typeName:*</c>. The vendored DSL parser
+    ///     (<c>OpenFgaDslListener.ExitRelationDefDirectAssignment</c>) sets <c>Wildcard</c> inverted:
+    ///     non-null for <c>[user]</c> and <c>[user#rel]</c>, null for <c>[user:*]</c>. A wildcard is
+    ///     therefore the reference with neither a relation nor that flag; the wildcard generator
+    ///     snapshot test fails if the parser is ever corrected.
+    /// </summary>
+    private static bool AllowsWildcard(AuthorizationModel authModel, string typeName)
+        => authModel.TypeDefinitions
+                    .SelectMany(td => td.Metadata?.Relations?.Values ?? Enumerable.Empty<RelationMetadata>())
+                    .SelectMany(rel => rel.DirectlyRelatedUserTypes ?? Enumerable.Empty<RelationReference>())
+                    .Any(rt => rt.Type == typeName && rt.Relation is null && rt.Wildcard is null);
+
     private static void AddGeneratedFilesForFgaType(
         SourceProductionContext context,
         AuthorizationModel authModel,
@@ -285,7 +298,10 @@ public class SealedFgaSourceGenerator : IIncrementalGenerator {
         }
 
         // Generate the partial record struct for the OpenFGA ID type
-        var generatedIdFile = TypeNameIdGenerator.Generate(idClassToGenerate);
+        var generatedIdFile = TypeNameIdGenerator.Generate(
+            idClassToGenerate,
+            AllowsWildcard(authModel, idClassToGenerate.TypeName)
+        );
         context.AddSource(generatedIdFile.FileName, generatedIdFile.BuildFullFileContent());
 
         // Generate the relation types for the OpenFGA ID type

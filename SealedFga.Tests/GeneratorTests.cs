@@ -304,6 +304,36 @@ public class GeneratorTests {
     }
 
     [Fact]
+    public Task Wildcard_shortcut_is_emitted_only_for_types_the_model_allows_as_wildcard() {
+        // user is allowed as user:* (on a relation of another type); agency appears only as a plain
+        // and a userset reference, which must not count as a wildcard.
+        const string model =
+            """
+            model
+              schema 1.1
+            type user
+            type agency
+              relations
+                define Member: [user]
+            type secret
+              relations
+                define OwnedBy: [agency]
+                define can_view: [user, user:*, agency#Member] or Member from OwnedBy
+            """;
+        const string source =
+            """
+            using SealedFga.Attributes;
+            using SealedFga.Models;
+            namespace TestApp;
+            [SealedFgaTypeId("user", SealedFgaTypeIdType.String)]
+            public readonly partial record struct UserEntityId;
+            [SealedFgaTypeId("agency", SealedFgaTypeIdType.Guid)]
+            public readonly partial record struct AgencyEntityId;
+            """;
+        return GeneratorTestHarness.Verify(source, model);
+    }
+
+    [Fact]
     public Task Unknown_open_fga_type_reports_SFGA002() {
         const string source =
             """
