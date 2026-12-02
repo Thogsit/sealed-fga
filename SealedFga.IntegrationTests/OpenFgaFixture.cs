@@ -25,8 +25,9 @@ public sealed class OpenFgaFixture : IAsyncLifetime {
     //   testparent.Member  : [testuser]     (TestUserEntity, TargetType.User)
     //   testparent.Child    : [testobject]   (TestBiLinkedEntity's reverse link, TargetType.User)
     //   testobject.OwnedBy  : [testparent]   (TestObjectEntity, TargetType.Object)
-    //   testobject.can_view : [testuser, testparent#Member] (a plain checkable relation for the
-    //     service tests; also accepts userset subjects for the typed-enqueue tests)
+    //   testobject.can_view : [testuser, testuser:*, testparent#Member] (a plain checkable relation
+    //     for the service tests; also accepts userset subjects for the typed-enqueue tests and the
+    //     public wildcard for the wildcard-subject tests)
     //   testobject.can_edit : [testuser] or Member from OwnedBy — a UNION relation (like the
     //     sample model's can_view) where direct grants and computed grants coexist; used to prove
     //     writes materialize stored tuples even when a computed arm already grants access.
@@ -62,7 +63,7 @@ public sealed class OpenFgaFixture : IAsyncLifetime {
             "metadata": { "relations": {
               "OwnedBy":  { "directly_related_user_types": [ { "type": "testparent" } ] },
               "ShareGrant": { "directly_related_user_types": [ { "type": "testgrant" } ] },
-              "can_view": { "directly_related_user_types": [ { "type": "testuser" }, { "type": "testparent", "relation": "Member" } ] },
+              "can_view": { "directly_related_user_types": [ { "type": "testuser" }, { "type": "testuser", "wildcard": {} }, { "type": "testparent", "relation": "Member" } ] },
               "can_edit": { "directly_related_user_types": [ { "type": "testuser" } ] }
             } }
           }

@@ -237,6 +237,7 @@ public class OutboxEntryMatchingTests {
     [InlineData("testuser:bob", "testuser:bob#member", "testobject:1", true)] // userset prefix
     [InlineData("testuser:bob", "testuser:bob2", "testobject:1", false)] // no false prefix hit
     [InlineData("testobject:1", "testuser:bob", "testobject:12", false)] // no substring match
+    [InlineData("testuser:bob", "testuser:*", "testobject:1", false)] // a user's purge leaves the wildcard
     public void FenceMatchesTupleRow_matches_object_user_and_userset(
         string target, string? user, string obj, bool expected
     ) {

@@ -15,5 +15,5 @@ type secret
   relations
     # Annotated via [OpenFgaRelation] in the entity
     define OwnedBy: [agency]
-    define can_view: [user] or Member from OwnedBy
+    define can_view: [user, user:*] or Member from OwnedBy
     define can_edit: [user] or Member from OwnedBy

@@ -8,8 +8,14 @@ internal static class TypeNameIdGenerator {
     public const string ParseMethodName = "Parse";
     public const string OpenFgaIdTupleStringMethodName = "AsOpenFgaIdTupleString";
     public const string OpenFgaTypeNamePropertyName = "OpenFgaTypeName";
+    public const string WildcardPropertyName = "Wildcard";
 
-    public static GeneratedFile Generate(IdClassToGenerateData idClassToGenerate)
+    /// <param name="idClassToGenerate">The ID class to complete.</param>
+    /// <param name="allowsWildcard">
+    ///     Whether any relation in the model accepts <c>type:*</c> of this type; only then is the
+    ///     <c>Wildcard</c> shortcut emitted, so it cannot be offered for a tuple OpenFGA would reject.
+    /// </param>
+    public static GeneratedFile Generate(IdClassToGenerateData idClassToGenerate, bool allowsWildcard)
         => new(
             $"{idClassToGenerate.ClassName}.partial.g.cs",
             $$"""
@@ -40,7 +46,7 @@ internal static class TypeNameIdGenerator {
                   /// <inheritdoc />
                   public static string {{OpenFgaTypeNamePropertyName}} => "{{idClassToGenerate.TypeName}}";
 
-                  {{GetNewMethodBlock(idClassToGenerate)}}
+                  {{GetNewMethodBlock(idClassToGenerate)}}{{GetWildcardBlock(idClassToGenerate, allowsWildcard)}}
 
                   /// <inheritdoc />
                   public static {{idClassToGenerate.ClassName}} {{ParseMethodName}}(string val)
@@ -135,6 +141,25 @@ internal static class TypeNameIdGenerator {
                 "{",
                 $"    return new {idClassToGenerate.ClassName}({GetNewFunction(idClassToGenerate)});",
                 "}",
+            }
+        );
+    }
+
+    /// <summary>
+    ///     The <c>Wildcard</c> shortcut block, or nothing when the model declares no <c>[type:*]</c> for
+    ///     this type. Appended to the <c>New()</c> block, so it carries its own separating blank line and
+    ///     the omitted case leaves the emitted source unchanged.
+    /// </summary>
+    private static string GetWildcardBlock(IdClassToGenerateData idClassToGenerate, bool allowsWildcard) {
+        if (!allowsWildcard) {
+            return "";
+        }
+
+        return "\n\n    " + string.Join("\n    ", new List<string> {
+                "/// <summary>",
+                $"///     The public wildcard subject <c>{idClassToGenerate.TypeName}:*</c>: every <see cref=\"{idClassToGenerate.ClassName}\"/>.",
+                "/// </summary>",
+                $"public static SealedFgaWildcard<{idClassToGenerate.ClassName}> {WildcardPropertyName} => SealedFgaWildcard<{idClassToGenerate.ClassName}>.Instance;",
             }
         );
     }
