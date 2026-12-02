@@ -21,13 +21,13 @@ namespace SealedFga.IntegrationTests;
 public sealed class PostgresFixture : IAsyncLifetime {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17").Build();
 
-    public async Task InitializeAsync() {
+    public async ValueTask InitializeAsync() {
         await _container.StartAsync();
         await using var ctx = CreateContext();
         await ctx.Database.EnsureCreatedAsync();
     }
 
-    public async Task DisposeAsync() => await _container.DisposeAsync();
+    public async ValueTask DisposeAsync() => await _container.DisposeAsync();
 
     /// <summary>The container's connection string, for tests that need a raw connection of their own.</summary>
     public string ConnectionString => _container.GetConnectionString();

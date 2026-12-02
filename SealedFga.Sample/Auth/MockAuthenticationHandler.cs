@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 namespace SealedFga.Sample.Auth;
 
 /// <summary>
-///     Only used to inject a mock user for testing.
+///     Only used to inject a mock user for testing. Demo only — it authenticates every request as
+///     the same user without checking anything; never copy it into a real application.
 /// </summary>
 public class MockAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,

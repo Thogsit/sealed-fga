@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# The job only reads the repository; nothing here needs a write-capable token.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -12,15 +16,19 @@ jobs:
       DiffEngine_Disabled: 'true'
       Verify_DisableClipboard: 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: '10.0.x'
 
+      # Fails if any project would resolve something other than its committed packages.lock.json.
+      - name: Restore (locked)
+        run: dotnet restore SealedFga.slnx --locked-mode
+
       - name: Build solution
-        run: dotnet build SealedFga.slnx -c Release
+        run: dotnet build SealedFga.slnx -c Release --no-restore
 
       # Tier A (unit) + Tier B (source-generator snapshots). Fast, no infrastructure.
       - name: Unit & generator tests
@@ -33,11 +41,13 @@ jobs:
 
       # Tier D: consume SealedFga as the packed NuGet package, exactly as shipped.
       - name: Pack SealedFga into the local feed
-        run: dotnet pack SealedFga/SealedFga.csproj -c Release -o SealedFga.PackagingTests/local-packages
+        run: |
+          dotnet pack SealedFga/SealedFga.csproj -c Release --no-build -o SealedFga.PackagingTests/local-packages
+          dotnet pack SealedFga.Npgsql/SealedFga.Npgsql.csproj -c Release --no-build -o SealedFga.PackagingTests/local-packages
 
-      - name: Clear cached SealedFga package
+      - name: Clear cached SealedFga packages
         # The package version is fixed, so NuGet would otherwise reuse a stale cached copy.
-        run: rm -rf ~/.nuget/packages/sealedfga
+        run: rm -rf ~/.nuget/packages/sealedfga*
 
       - name: Packaging tests (as-shipped)
         run: dotnet test SealedFga.PackagingTests/SealedFga.PackagingTests.csproj -c Release
@@ -45,7 +55,7 @@ jobs:
       # Make Verify snapshot mismatches reviewable from the CI run.
       - name: Upload Verify diffs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verify-diffs
           path: '**/*.received.*'

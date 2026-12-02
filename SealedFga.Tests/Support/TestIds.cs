@@ -65,9 +65,8 @@ public readonly record struct TestGrantId(Guid Value) : ISealedFgaTypeId<TestGra
 [TypeConverter(typeof(IdTypeConverter))]
 public readonly record struct TestUserId(string Value) : ISealedFgaTypeId<TestUserId> {
     public static string OpenFgaTypeName => "testuser";
-    public static TestUserId New() => new("");
-    public static TestUserId Parse(string val) => new(val);
-    public string AsOpenFgaIdTupleString() => $"{OpenFgaTypeName}:{ToString()}";
+    public static TestUserId Parse(string val) => new(IdUtil.EnsureValidStringId(val));
+    public string AsOpenFgaIdTupleString() => $"{OpenFgaTypeName}:{IdUtil.EnsureValidStringId(Value)}";
     public override string ToString() => Value ?? "";
 
     public sealed class EfCoreValueConverter()
@@ -77,7 +76,7 @@ public readonly record struct TestUserId(string Value) : ISealedFgaTypeId<TestUs
 }
 
 // Int/long-backed mirrors: like the generator, integer IDs omit New() (their values are
-// database-assigned) and serialize as JSON numbers.
+// database-assigned; string IDs omit it too, having no meaningful generated value) and serialize as JSON numbers.
 
 /// <summary>Int-backed test ID (OpenFGA type <c>testchannel</c>).</summary>
 [TypeConverter(typeof(IdTypeConverter))]

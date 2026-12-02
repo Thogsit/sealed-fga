@@ -40,23 +40,18 @@ public readonly partial record struct AgencyEntityId : ISealedFgaTypeId<AgencyEn
     /// <inheritdoc />
     public static string OpenFgaTypeName => "agency";
 
-    /// <summary>
-    ///     Creates a new instance of <see cref="AgencyEntityId"/> with a generated value.
-    /// </summary>
-    public static AgencyEntityId New()
-    {
-        return new AgencyEntityId("");
-    }
+    // No New() is generated for string-backed IDs: there is no meaningful generated
+    // value, and an empty one is not a valid OpenFGA ID.
 
     /// <inheritdoc />
     public static AgencyEntityId Parse(string val)
     {
-        return new AgencyEntityId(val);
+        return new AgencyEntityId(IdUtil.EnsureValidStringId(val));
     }
 
     /// <inheritdoc />
     public string AsOpenFgaIdTupleString()
-        => $"{OpenFgaTypeName}:{ToString()}";
+        => $"{OpenFgaTypeName}:{IdUtil.EnsureValidStringId(Value)}";
 
     /// <inheritdoc />
     public override string ToString()

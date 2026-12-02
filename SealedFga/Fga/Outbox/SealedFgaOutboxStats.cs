@@ -70,4 +70,42 @@ public static class SealedFgaOutboxStatsExtensions {
             OldestPendingAge = oldestPendingCreatedAt == null ? null : now - oldestPendingCreatedAt,
         };
     }
+
+    /// <summary>
+    ///     Makes every parked row eligible again by resetting its attempt count, for use once the
+    ///     cause of the rejections is fixed (e.g. the matching authorization model has been pushed).
+    ///     A parked row is a relation change that never reached OpenFGA — for a delete, access that
+    ///     is still granted — so parked rows should be requeued or resolved, never left.
+    /// </summary>
+    /// <param name="context">The DbContext hosting the outbox table.</param>
+    /// <param name="maxAttempts">
+    ///     The parked threshold — pass the configured <see cref="SealedFgaOptions.OutboxMaxAttempts" />.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The number of rows requeued.</returns>
+    public static async Task<int> RequeueParkedSealedFgaOutboxRowsAsync(
+        this DbContext context,
+        int maxAttempts,
+        CancellationToken ct = default
+    ) {
+        var parked = context.Set<SealedFgaOutboxEntry>()
+                            .Where(e => e.ProcessedAtUtc == null && e.Attempts >= maxAttempts);
+
+        // Relational: a set-based update that leaves the caller's own pending changes unsaved.
+        if (context.Database.IsRelational()) {
+            return await parked.ExecuteUpdateAsync(
+                s => s.SetProperty(e => e.Attempts, 0).SetProperty(e => e.NextAttemptUtc, (DateTime?) null),
+                ct
+            );
+        }
+
+        var rows = await parked.ToListAsync(ct);
+        foreach (var row in rows) {
+            row.Attempts = 0;
+            row.NextAttemptUtc = null;
+        }
+
+        await context.SaveChangesAsync(ct);
+        return rows.Count;
+    }
 }

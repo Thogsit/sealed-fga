@@ -1,7 +1,7 @@
-FROM alpine:latest
+FROM alpine:3.24
 
-COPY --from=openfga/cli:latest /fga /bin/fga
-COPY --from=openfga/openfga:v1.15.1 /openfga /bin/openfga
+COPY --from=openfga/cli:v0.9.0 /fga /bin/fga
+COPY --from=openfga/openfga:v1.23.0 /openfga /bin/openfga
 COPY SealedFga.Sample/model.fga /model.fga
 
 RUN apk add --no-cache jq

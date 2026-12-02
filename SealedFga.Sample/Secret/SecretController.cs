@@ -117,6 +117,11 @@ public class SecretController(
     ///     (<c>SealedFgaCheckDispatch.TryCheckByTypeNameAsync</c>): checks an arbitrary
     ///     <c>(typeName, relation, objectId)</c> for a user without a hand-maintained per-type switch.
     ///     Returns 400 for a type name that is not a registered <c>[SealedFgaTypeId]</c>.
+    ///     <para>
+    ///         Demo only: it answers for whichever <paramref name="userId" /> the caller names, with
+    ///         no check on the caller. A real endpoint must take the user from the authenticated
+    ///         principal, or authorize the caller to ask about someone else.
+    ///     </para>
     /// </summary>
     [HttpGet("check/{userId}/{typeName}/{relation}/{objectId}")]
     public async Task<IActionResult> CheckAnyPermission(

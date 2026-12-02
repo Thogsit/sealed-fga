@@ -217,12 +217,6 @@ public class SealedFgaService(
             return [];
         }
 
-        // The single object is shared across every candidate relation, so the ambient provider is
-        // consulted once (with the first relation as the representative) and the merged options apply
-        // to all of them.
-        var effectiveOptions =
-            await ResolveEffectiveOptionsAsync(user, relationList[0], objectId, queryOptions, cancellationToken);
-
         var rawUser = user.AsOpenFgaIdTupleString();
         var rawObject = objectId.AsOpenFgaIdTupleString();
         var tupleKeys = relationList.Select(relation => new TupleKey {
@@ -232,12 +226,31 @@ public class SealedFgaService(
             }
         ).ToList();
 
-        // Shared contextual tuples for every relation; list ops honor DefaultListConsistency.
-        var contextualTuples = effectiveOptions?.ToContextualTupleKeys();
+        // The ambient provider is asked per relation, exactly as CheckAsync would ask it: a provider
+        // may grant contextual tuples for one relation and withhold them for another, and sharing
+        // one relation's answer would make the result depend on the order of the candidates.
+        // A batch carries a single consistency, which grants nothing, so the first relation's
+        // resolved value stands in for all of them.
+        var contextualTuples = new ContextualTupleKeys?[relationList.Count];
+        SealedFgaQueryOptions? consistencySource = null;
+        for (var i = 0; i < relationList.Count; i++) {
+            var effectiveOptions = await ResolveEffectiveOptionsAsync(
+                user,
+                relationList[i],
+                objectId,
+                queryOptions,
+                cancellationToken
+            );
+            contextualTuples[i] = effectiveOptions?.ToContextualTupleKeys();
+            if (i == 0) {
+                consistencySource = effectiveOptions;
+            }
+        }
+
         var results = (await BatchCheckCoreAsync(
             tupleKeys,
-            _ => contextualTuples,
-            ResolveListConsistency(effectiveOptions),
+            index => contextualTuples[index],
+            ResolveListConsistency(consistencySource),
             cancellationToken
         )).ToList();
 
@@ -587,25 +600,38 @@ public class SealedFgaService(
 
         var relationTuples = new List<TupleKey>();
         foreach (var typeDef in typeDefinitions) {
-            var referencesOurType = typeDef.Metadata?.Relations?.Values
-                                           .Any(rel => rel.DirectlyRelatedUserTypes?
-                                                          .Any(rt => rt.Type == userTypeName) ?? false)
-                                    ?? false;
-            if (!referencesOurType) {
+            var referencesToOurType = typeDef.Metadata?.Relations?.Values
+                                             .SelectMany(rel => rel.DirectlyRelatedUserTypes ?? [])
+                                             .Where(rt => rt.Type == userTypeName)
+                                             .ToList()
+                                      ?? [];
+            if (referencesToOurType.Count == 0) {
                 continue;
             }
 
-            // Read STORED tuples where our object is the user on any object of this type. Using Read
-            // (not ListObjects) ensures we only get physically stored tuples, never computed ones that
-            // could not actually be deleted.
-            var tuples = await ReadAllPagesAsync(
-                new ClientReadRequest {
-                    User = rawUser,
-                    Object = $"{typeDef.Type}:",
-                },
-                cancellationToken
-            );
-            relationTuples.AddRange(tuples.Select(t => t.Key));
+            // OpenFGA's Read matches the user exactly, so the object as a plain subject
+            // ("agency:1") and as each userset subject the model allows ("agency:1#Member") are
+            // separate reads. Missing the usersets would leave their grants stored after the purge.
+            var subjects = referencesToOurType
+                          .Select(rt => rt.Relation)
+                          .Where(relation => !string.IsNullOrEmpty(relation))
+                          .Distinct()
+                          .Select(relation => $"{rawUser}#{relation}")
+                          .Prepend(rawUser);
+
+            foreach (var subject in subjects) {
+                // Read STORED tuples where our object is the user on any object of this type. Using
+                // Read (not ListObjects) ensures we only get physically stored tuples, never computed
+                // ones that could not actually be deleted.
+                var tuples = await ReadAllPagesAsync(
+                    new ClientReadRequest {
+                        User = subject,
+                        Object = $"{typeDef.Type}:",
+                    },
+                    cancellationToken
+                );
+                relationTuples.AddRange(tuples.Select(t => t.Key));
+            }
         }
 
         return relationTuples;

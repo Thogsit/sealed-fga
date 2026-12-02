@@ -1,7 +1,10 @@
 using System;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SealedFga.Exceptions;
 
 namespace SealedFga.Middleware;
@@ -10,8 +13,15 @@ namespace SealedFga.Middleware;
 ///     Middleware for handling SealedFGA-specific exceptions.
 ///     Maps custom exceptions to appropriate HTTP responses.
 /// </summary>
+/// <param name="next">The next middleware in the pipeline.</param>
+/// <param name="options">
+///     The SealedFGA options; <c>null</c> (direct construction) behaves like the defaults.
+/// </param>
+/// <param name="logger">Receives the exception detail that is withheld from the response.</param>
 public class SealedFgaExceptionHandlerMiddleware(
-    RequestDelegate next
+    RequestDelegate next,
+    IOptions<SealedFgaOptions>? options = null,
+    ILogger<SealedFgaExceptionHandlerMiddleware>? logger = null
 ) {
     /// <summary>
     ///     Invokes the middleware to handle exceptions.
@@ -22,71 +32,50 @@ public class SealedFgaExceptionHandlerMiddleware(
         try {
             await next(context);
         } catch (Exception ex) {
-            await HandleExceptionAsync(context, ex);
+            HttpStatusCode? status = ex switch {
+                FgaInvalidIdException => HttpStatusCode.BadRequest,
+                FgaUnauthenticatedException => HttpStatusCode.Unauthorized,
+                FgaForbiddenException => HttpStatusCode.Forbidden,
+                FgaEntityNotFoundException => HttpStatusCode.NotFound,
+                _ => null,
+            };
+            if (status is null) {
+                // Not ours: rethrow with the original stack trace intact.
+                ExceptionDispatchInfo.Capture(ex).Throw();
+            }
+
+            await WriteResponseAsync(context, status!.Value, ex);
         }
     }
 
     /// <summary>
-    ///     Handles exceptions and returns appropriate HTTP responses.
+    ///     Writes the status and a plain-text body. The exception message names the caller's OpenFGA
+    ///     subject, the relation and the object ID, so it only reaches the client when
+    ///     <see cref="SealedFgaOptions.ExposeErrorDetails" /> is on; it is always logged.
     /// </summary>
-    /// <param name="context">The HTTP context.</param>
-    /// <param name="exception">The exception to handle.</param>
-    /// <returns>A task that represents the asynchronous operation.</returns>
-    private async Task HandleExceptionAsync(HttpContext context, Exception exception) {
-        switch (exception) {
-            case FgaUnauthenticatedException unauthenticatedEx:
-                await HandleFgaUnauthenticatedException(context, unauthenticatedEx);
-                break;
+    private async Task WriteResponseAsync(HttpContext context, HttpStatusCode status, Exception exception) {
+        logger?.LogInformation(
+            exception,
+            "SealedFGA rejected {Method} {Path} with {StatusCode}: {Reason}",
+            context.Request.Method,
+            context.Request.Path,
+            (int) status,
+            exception.Message
+        );
 
-            case FgaForbiddenException authEx:
-                await HandleFgaForbiddenException(context, authEx);
-                break;
-
-            case FgaEntityNotFoundException notFoundEx:
-                await HandleFgaEntityNotFoundException(context, notFoundEx);
-                break;
-
-            default:
-                throw exception; // Re-throw if we can't handle it
-        }
-    }
-
-    /// <summary>
-    ///     Handles <see cref="FgaUnauthenticatedException" /> and returns HTTP 401 Unauthorized.
-    /// </summary>
-    private async Task HandleFgaUnauthenticatedException(
-        HttpContext context,
-        FgaUnauthenticatedException exception
-    ) {
-        context.Response.StatusCode = (int) HttpStatusCode.Unauthorized;
+        context.Response.StatusCode = (int) status;
         context.Response.ContentType = "text/plain";
 
-        await context.Response.WriteAsync(exception.Message);
-    }
-
-    /// <summary>
-    ///     Handles <see cref="FgaForbiddenException" /> and returns HTTP 403 Forbidden.
-    /// </summary>
-    private async Task HandleFgaForbiddenException(
-        HttpContext context,
-        FgaForbiddenException exception
-    ) {
-        context.Response.StatusCode = (int) HttpStatusCode.Forbidden;
-        context.Response.ContentType = "text/plain";
-
-        await context.Response.WriteAsync(exception.Message);
-    }
-
-    /// <summary>
-    ///     Handles <see cref="FgaEntityNotFoundException" /> and returns HTTP 404 Not Found.
-    /// </summary>
-    private async Task HandleFgaEntityNotFoundException(
-        HttpContext context,
-        FgaEntityNotFoundException exception
-    ) {
-        context.Response.StatusCode = (int) HttpStatusCode.NotFound;
-        context.Response.ContentType = "text/plain";
-
-        await context.Response.WriteAsync(exception.Message);
+        var exposeDetails = options?.Value.ExposeErrorDetails ?? false;
+        await context.Response.WriteAsync(
+            exposeDetails
+                ? exception.Message
+                : status switch {
+                    HttpStatusCode.BadRequest => "Bad Request",
+                    HttpStatusCode.Unauthorized => "Unauthorized",
+                    HttpStatusCode.Forbidden => "Forbidden",
+                    _ => "Not Found",
+                }
+        );
     }
 }

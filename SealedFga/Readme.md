@@ -81,11 +81,26 @@ IDs are immutable value types with value equality. Mind that `default(WidgetEnti
 representable (all-zero `Guid` / `null` string) and never denotes an existing entity — don't let
 uninitialized IDs flow into tuples or queries.
 
+String-backed IDs are checked wherever they enter a tuple (`Parse` and the tuple string): empty
+values and the characters `:`, `#`, `*` and whitespace are rejected with a `FormatException`,
+because they are OpenFGA syntax — `user:*` is the public wildcard and `agency:x#Member` a userset.
+Only Guid IDs get a generated `New()`; integer and string IDs have no meaningful generated value.
+
 ## 3. Mark your entities
 
 Three declaration shapes are supported: two attribute annotations for tuples that mirror FK
 values, and `ISealedFgaTupleSource` for entities whose whole tuple set is derivable from the row.
 Everything else (cross-row computations, bulk fan-outs) goes through the typed enqueue API.
+
+⚠️ **All three sync by diffing a tracked entity's current values against its original ones**, so
+they only see changes EF's change tracker can describe:
+
+- **Load, then modify.** An entity passed to `Update()` (or attached as `Modified`) has no known
+  original values: a changed FK then produces no tuple changes, and the previous grant stays in
+  OpenFGA. SealedFGA logs a warning when it sees this, once per entity type.
+- **`ExecuteUpdate` / `ExecuteDelete` / raw SQL** never reach the interceptor at all.
+- **Database-level cascade deletes** only purge the tuples of entities that are tracked when
+  `SaveChanges` runs; load the dependents first, or enqueue their purge explicitly.
 
 **Scalar FK** — `[SealedFgaRelation]` on a strong-ID FK property of an `ISealedFgaType<TId>`
 entity. The tuple links the FK value and the entity's own `Id`; `TargetType` orients it
@@ -214,6 +229,10 @@ app.MapControllers();
 app.UseSealedFga();   // maps FgaForbiddenException -> 403, FgaEntityNotFoundException -> 404
 ```
 
+The 400/401/403/404 responses written by `UseSealedFga()` carry only the status text; the detail
+(subject, relation, object) is logged. Set `ExposeErrorDetails = true` to return it, e.g. in
+development.
+
 That's it — **no `SealedFgaInit.Initialize()` call**: init runs automatically via a generated module
 initializer, and the outbox entity is registered automatically by `AddSealedFga`.
 
@@ -290,11 +309,18 @@ Enqueue is synchronous and local: it only adds outbox rows to the change tracker
 operations commit **iff your transaction commits** — same guarantee as the annotation-driven
 sync, applied by the same background drainer (at-least-once, server-side idempotent,
 newest-wins per tuple key). There is deliberately **no raw-string entry point**; relations are
-compile-bound to their object type, so a malformed tuple cannot be assembled.
+compile-bound to their object type and string IDs are validated, so a malformed tuple cannot be
+assembled.
 
 Outbox visibility: `db.GetSealedFgaOutboxStatsAsync()` returns pending/parked counts and
 oldest-pending age, and `SealedFgaOutboxHealthCheck<TDbContext>` is an opt-in
 `IHealthCheck` (`builder.Services.AddHealthChecks().AddCheck<...>`).
+
+A row is **parked** only after OpenFGA has rejected it `OutboxMaxAttempts` times (a tuple the
+model does not accept). An unreachable or failing OpenFGA never parks anything — those rows are
+retried with backoff until it is back. A parked row is a change that never reached OpenFGA; for a
+delete that means access that is still granted, so treat `ParkedCount > 0` as an alert and, once
+the cause is fixed, call `db.RequeueParkedSealedFgaOutboxRowsAsync(maxAttempts)`.
 
 ## Manual steps (by design)
 
