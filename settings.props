@@ -5,7 +5,7 @@
          solution with the force-evaluate switch (see README) and commit the updated lock files. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
 
-    <SealedFgaVersion>0.8.1</SealedFgaVersion>
+    <SealedFgaVersion>0.8.2</SealedFgaVersion>
     <MicrosoftCodeAnalysisVersion>4.14.0</MicrosoftCodeAnalysisVersion>
     <OpenFgaSdkVersion>0.10.5</OpenFgaSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>10.0.10</MicrosoftEntityFrameworkCoreVersion>

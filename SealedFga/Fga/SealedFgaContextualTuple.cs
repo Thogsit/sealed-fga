@@ -14,7 +14,7 @@ namespace SealedFga.Fga;
 ///     Contextual tuples are evaluated by OpenFGA as if they were stored, for that single request
 ///     only; nothing is ever written to the store.
 /// </summary>
-public readonly struct SealedFgaContextualTuple {
+public readonly struct SealedFgaContextualTuple : IEquatable<SealedFgaContextualTuple> {
     internal string User { get; }
     internal string Relation { get; }
     internal string Object { get; }
@@ -86,6 +86,29 @@ public readonly struct SealedFgaContextualTuple {
                     }
                 ).ToList(),
             };
+
+    /// <summary>Value equality over the <c>(user, relation, object)</c> triplet (ordinal).</summary>
+    /// <param name="other">The tuple to compare against.</param>
+    /// <returns>Whether both tuples describe the same triplet.</returns>
+    public bool Equals(SealedFgaContextualTuple other)
+        => User == other.User
+           && Relation == other.Relation
+           && Object == other.Object;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj)
+        => obj is SealedFgaContextualTuple other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(User, Relation, Object);
+
+    /// <summary>Value equality over the <c>(user, relation, object)</c> triplet.</summary>
+    public static bool operator ==(SealedFgaContextualTuple left, SealedFgaContextualTuple right)
+        => left.Equals(right);
+
+    /// <summary>Value inequality over the <c>(user, relation, object)</c> triplet.</summary>
+    public static bool operator !=(SealedFgaContextualTuple left, SealedFgaContextualTuple right)
+        => !left.Equals(right);
 
     /// <summary>Throws if this is a <c>default</c>-constructed instance carrying no tuple.</summary>
     private void EnsureNotDefault() {
