@@ -20,6 +20,7 @@ namespace SealedFga.Tests;
 ///     interceptor, the drainer writing each row against its stored model, the parked-row metric, and
 ///     the requeue that drops a stored model. OpenFGA is replaced by <see cref="StubOpenFgaHandler" />.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class OutboxModelIdTests {
     private const string ProducerModel = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
     private const string OtherProducerModel = "01BX5ZZKBKACTAV9WEVGEMMVS0";

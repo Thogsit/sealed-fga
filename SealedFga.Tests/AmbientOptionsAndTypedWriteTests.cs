@@ -22,6 +22,7 @@ namespace SealedFga.Tests;
 ///     null-injection of the optional provider, and the typed <see cref="SealedFgaTupleOperation" />
 ///     → <c>TupleKey</c> projection behind the typed write/delete overloads.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class AmbientOptionsAndTypedWriteTests {
     private sealed class TestObjectRelation(string val) : SealedFgaRelation(val), ISealedFgaRelation<TestObjectId>;
 

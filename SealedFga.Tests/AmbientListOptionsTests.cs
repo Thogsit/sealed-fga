@@ -21,6 +21,7 @@ namespace SealedFga.Tests;
 ///     <c>ListObjects</c> and its streamed variant, the run-time resolution the list binder uses, and the
 ///     max-results warning. OpenFGA is replaced by <see cref="StubOpenFgaHandler" />.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class AmbientListOptionsTests {
     /// <summary>Shaped like a generated relation class, so the run-time lookup can find its constants.</summary>
     public sealed class ListHookObjectPermissions(string val) : SealedFgaRelation(val), ISealedFgaRelation<TestObjectId> {

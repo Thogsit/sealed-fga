@@ -22,6 +22,7 @@ namespace SealedFga.Tests;
 ///     Regression cover for the hardening changes that need no OpenFGA server: string-ID validation,
 ///     outage-proof outbox retries, disconnected-update detection and error-body redaction.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class SecurityHardeningTests {
     [Theory]
     [InlineData(null)]

@@ -11,6 +11,7 @@ namespace SealedFga.Tests;
 ///     their <c>(user, relation, object)</c> triplets are, so consumer tests can use
 ///     <c>ContextualTuples.Contains(...)</c> without default struct equality.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class ContextualTupleEqualityTests {
     private static readonly TestUserId User = new("alice");
     private static readonly TestObjectId Object = TestObjectId.Parse("199e1e9e-52e4-45cb-93fc-bb0d43a1f11b");

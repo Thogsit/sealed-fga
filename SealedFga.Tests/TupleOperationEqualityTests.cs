@@ -12,6 +12,7 @@ namespace SealedFga.Tests;
 ///     iff their <c>(user, relation, object)</c> triplets are — the set semantics both the
 ///     tuple-source diff and consumer tests over <c>DesiredTuples()</c> rely on.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class TupleOperationEqualityTests {
     private static readonly TestUserId User = new("alice");
     private static readonly TestObjectId Object = TestObjectId.Parse("199e1e9e-52e4-45cb-93fc-bb0d43a1f11b");
