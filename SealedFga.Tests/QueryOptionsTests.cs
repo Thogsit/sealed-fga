@@ -13,6 +13,7 @@ namespace SealedFga.Tests;
 ///     the two SDK shapes (checked via InternalsVisibleTo): <c>Check</c>/<c>ListObjects</c> take
 ///     <c>List&lt;ClientTupleKey&gt;</c>, <c>BatchCheck</c> items take <c>ContextualTupleKeys</c>.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class QueryOptionsTests {
     /// <summary>Typed relation targeting <see cref="TestObjectId" />, mirroring generated relation classes.</summary>
     private sealed class TestObjectRelation(string val) : SealedFgaRelation(val), ISealedFgaRelation<TestObjectId>;

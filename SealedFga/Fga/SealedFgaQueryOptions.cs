@@ -65,7 +65,8 @@ public sealed class SealedFgaQueryOptions {
         } else if (perCallTuples is not { Count: > 0 }) {
             mergedTuples = ambientTuples;
         } else {
-            mergedTuples = ambientTuples.Concat(perCallTuples).ToList();
+            // Distinct: both sources often carry the same grant (e.g. a super-user tuple); send it once.
+            mergedTuples = ambientTuples.Concat(perCallTuples).Distinct().ToList();
         }
 
         return new SealedFgaQueryOptions {

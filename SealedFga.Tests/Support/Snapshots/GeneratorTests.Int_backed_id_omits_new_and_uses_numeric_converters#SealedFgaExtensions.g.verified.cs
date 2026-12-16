@@ -98,6 +98,7 @@ public static class SealedFgaExtensions {
         // ISealedFgaService (mockable) while library internals keep the concrete class.
         services.AddScoped<ISealedFgaService>(sp => sp.GetRequiredService<SealedFgaService>());
         services.AddScoped<SealedFgaSaveChangesInterceptor>();
+        services.AddScoped<SealedFgaOutboxModelIdInterceptor>();
         services.AddScoped<SealedFgaOutboxSignalInterceptor>();
         services.AddScoped<SealedFgaOutboxTrackingInterceptor>();
         // Scoped: "the rows this request enqueued" is per-request state, and the waiter
@@ -152,6 +153,8 @@ public static class SealedFgaExtensions {
     ) {
         var interceptor = serviceProvider.GetRequiredService<SealedFgaSaveChangesInterceptor>();
         options.AddInterceptors(interceptor);
+        // Stamps the rows the interceptor above adds, so it has to come after it.
+        options.AddInterceptors(serviceProvider.GetRequiredService<SealedFgaOutboxModelIdInterceptor>());
 
         // Must come second: it decides whether to wake the drainer by looking for the
         // outbox rows the interceptor above adds during the same SavingChanges.

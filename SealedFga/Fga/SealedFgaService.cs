@@ -4,6 +4,10 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using OpenFga.Sdk.Client;
 using OpenFga.Sdk.Client.Model;
@@ -33,12 +37,16 @@ namespace SealedFga.Fga;
 ///     never consulted. When present, it is resolved on every concrete-object operation and its
 ///     options are merged into the effective per-call options.
 /// </param>
+/// <param name="logger">Optional logger; <c>null</c> disables the service's warnings.</param>
 public class SealedFgaService(
     OpenFgaClient openFgaClient,
     IOptions<SealedFgaOptions> options,
     SealedFgaAuthModelCache? modelCache = null,
-    ISealedFgaAmbientOptionsProvider? ambientOptionsProvider = null
+    ISealedFgaAmbientOptionsProvider? ambientOptionsProvider = null,
+    ILogger<SealedFgaService>? logger = null
 ) : ISealedFgaService {
+    private readonly ILogger _logger = logger ?? NullLogger<SealedFgaService>.Instance;
+
     private readonly SealedFgaAuthModelCache _modelCache = modelCache ?? new SealedFgaAuthModelCache();
 
     private int MaxTuplesPerWrite => Math.Max(1, options.Value.MaxTuplesPerWrite);
@@ -155,21 +163,116 @@ public class SealedFgaService(
         CancellationToken cancellationToken = new()
     )
         where TObjId : ISealedFgaTypeId<TObjId> {
+        var effectiveOptions = await ResolveEffectiveListOptionsAsync(user, relation, queryOptions, cancellationToken);
         var objectStrings = await ListObjectsAsync(
             user.AsOpenFgaIdTupleString(),
             relation.AsOpenFgaString(),
             IdUtil.GetNameByIdType(typeof(TObjId)),
-            queryOptions,
+            effectiveOptions,
             cancellationToken
         );
 
-        // OpenFGA returns full "type:id" object strings; strip the type prefix before parsing the raw ID.
-        return objectStrings.Select(obj => {
-                var separatorIndex = obj.IndexOf(':');
-                var rawId = separatorIndex >= 0 ? obj.Substring(separatorIndex + 1) : obj;
-                return IdUtil.ParseId<TObjId>(rawId);
-            }
+        return objectStrings.Select(ParseObjectString<TObjId>);
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<TObjId> StreamListObjectsAsync<TObjId>(
+        ISealedFgaUser user,
+        ISealedFgaRelation<TObjId> relation,
+        SealedFgaQueryOptions? queryOptions = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = new()
+    )
+        where TObjId : ISealedFgaTypeId<TObjId> {
+        ArgumentNullException.ThrowIfNull(user);
+        ArgumentNullException.ThrowIfNull(relation);
+
+        var effectiveOptions = await ResolveEffectiveListOptionsAsync(user, relation, queryOptions, cancellationToken);
+        var consistency = ResolveListConsistency(effectiveOptions);
+        var stream = openFgaClient.StreamedListObjects(
+            new ClientListObjectsRequest {
+                User = user.AsOpenFgaIdTupleString(),
+                Relation = relation.AsOpenFgaString(),
+                Type = IdUtil.GetNameByIdType(typeof(TObjId)),
+                ContextualTuples = effectiveOptions?.ToClientTupleKeys(),
+            },
+            consistency is null ? null : new ClientListObjectsOptions { Consistency = consistency },
+            cancellationToken
         );
+
+        await foreach (var item in stream.WithCancellation(cancellationToken)) {
+            yield return ParseObjectString<TObjId>(item.Object);
+        }
+    }
+
+    /// <summary>
+    ///     Merges any ambient list options (<see cref="ISealedFgaAmbientOptionsProvider.GetListOptionsAsync{TObjId}" />)
+    ///     into the explicit per-call options. Returns <paramref name="queryOptions" /> unchanged when no
+    ///     provider is registered.
+    /// </summary>
+    private async ValueTask<SealedFgaQueryOptions?> ResolveEffectiveListOptionsAsync<TObjId>(
+        ISealedFgaUser user,
+        ISealedFgaRelation<TObjId> relation,
+        SealedFgaQueryOptions? queryOptions,
+        CancellationToken cancellationToken
+    )
+        where TObjId : ISealedFgaTypeId<TObjId> {
+        if (ambientOptionsProvider is null) {
+            return queryOptions;
+        }
+
+        var ambient = await ambientOptionsProvider.GetListOptionsAsync(user, relation, cancellationToken);
+        return SealedFgaQueryOptions.Merge(ambient, queryOptions);
+    }
+
+    /// <summary>
+    ///     The raw-string counterpart of <see cref="ResolveEffectiveListOptionsAsync{TObjId}" /> for the
+    ///     list binder, which only knows the ID type at run time. The provider receives the generated
+    ///     relation constant and, when the subject is a plain <c>type:id</c> of a registered ID type, the
+    ///     strongly typed ID — the same values a typed call would pass. A relation the ID type's
+    ///     generated classes do not declare skips the provider, as no typed caller could ask for it.
+    /// </summary>
+    internal ValueTask<SealedFgaQueryOptions?> ResolveEffectiveListOptionsAsync(
+        Type objectIdType,
+        string rawUser,
+        string rawRelation,
+        SealedFgaQueryOptions? queryOptions,
+        CancellationToken cancellationToken
+    ) {
+        if (ambientOptionsProvider is null) {
+            return ValueTask.FromResult(queryOptions);
+        }
+
+        var relation = SealedFgaRelationLookup.Find(objectIdType, rawRelation);
+        if (relation is null) {
+            return ValueTask.FromResult(queryOptions);
+        }
+
+        return (ValueTask<SealedFgaQueryOptions?>) ResolveUntypedListOptionsMethod
+                                                  .MakeGenericMethod(objectIdType)
+                                                  .Invoke(this, [SealedFgaRawUser.From(rawUser), relation, queryOptions, cancellationToken])!;
+    }
+
+    private static readonly MethodInfo ResolveUntypedListOptionsMethod =
+        typeof(SealedFgaService).GetMethod(
+            nameof(ResolveUntypedListOptionsAsync),
+            BindingFlags.Instance | BindingFlags.NonPublic
+        )!;
+
+    /// <summary>Reflection target for the raw overload: casts the relation back to its typed form.</summary>
+    private ValueTask<SealedFgaQueryOptions?> ResolveUntypedListOptionsAsync<TObjId>(
+        ISealedFgaUser user,
+        object relation,
+        SealedFgaQueryOptions? queryOptions,
+        CancellationToken cancellationToken
+    )
+        where TObjId : ISealedFgaTypeId<TObjId>
+        => ResolveEffectiveListOptionsAsync(user, (ISealedFgaRelation<TObjId>) relation, queryOptions, cancellationToken);
+
+    /// <summary>Parses an OpenFGA <c>type:id</c> object string into the strongly typed ID.</summary>
+    private static TObjId ParseObjectString<TObjId>(string objectString) where TObjId : notnull {
+        var separatorIndex = objectString.IndexOf(':');
+        var rawId = separatorIndex >= 0 ? objectString[(separatorIndex + 1)..] : objectString;
+        return IdUtil.ParseId<TObjId>(rawId);
     }
 
     /// <inheritdoc />
@@ -519,6 +622,19 @@ public class SealedFgaService(
             cancellationToken
         );
 
+        var maxResults = options.Value.ListObjectsMaxResults;
+        if (maxResults > 0 && response.Objects.Count == maxResults) {
+            _logger.LogWarning(
+                "ListObjects for {User} {Relation} on type {ObjectType} returned exactly {Count} objects, the "
+                + "configured ListObjectsMaxResults. OpenFGA truncates silently at its cap, so the result is "
+                + "probably incomplete; use StreamListObjectsAsync for unbounded lists.",
+                rawUser,
+                rawRelation,
+                objectTypeName,
+                maxResults
+            );
+        }
+
         return response.Objects;
     }
 
@@ -856,10 +972,17 @@ public class SealedFgaService(
     ///     originating rows for per-row retry bookkeeping.
     /// </summary>
     /// <returns>The failed response items; empty when every tuple was applied.</returns>
+    /// <param name="writeTuples">The tuples to write.</param>
+    /// <param name="deleteTuples">The tuples to delete.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="authorizationModelId">
+    ///     The model to validate the tuples against; <c>null</c> uses the client's configured model.
+    /// </param>
     internal async Task<List<ClientWriteSingleResponse>> WriteAndDeleteTuplesWithOutcomesAsync(
         List<TupleKey> writeTuples,
         List<TupleKey> deleteTuples,
-        CancellationToken ct
+        CancellationToken ct,
+        string? authorizationModelId = null
     ) {
         if (writeTuples.Count == 0 && deleteTuples.Count == 0) {
             return [];
@@ -881,6 +1004,7 @@ public class SealedFgaService(
                 ).ToList(),
             },
             new ClientWriteOptions {
+                AuthorizationModelId = authorizationModelId ?? openFgaClient.AuthorizationModelId,
                 Transaction = new TransactionOptions {
                     Disable = true,
                     MaxPerChunk = MaxTuplesPerWrite,

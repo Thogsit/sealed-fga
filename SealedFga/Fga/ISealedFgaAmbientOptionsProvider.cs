@@ -22,12 +22,12 @@ namespace SealedFga.Fga;
 ///         object)</c> and the implementation decides relevance.
 ///     </para>
 ///     <para>
-///         <b>Not consulted for <see cref="ISealedFgaService.ListObjectsAsync{TObjId}" /> or
-///         <see cref="ISealedFgaService.ListUsersAsync{TObjId,TUserId}" /></b>: <c>ListObjects</c> has no
-///         concrete object to key a per-object contextual tuple on (the "super-user sees everything" list
-///         path needs the consumer's DB, exactly as the binder path solves it with
-///         <c>SealedFgaListVerdict.FullAccess</c>), and a super-user contextual tuple does not change the
-///         subjects <c>ListUsers</c> enumerates.
+///         <b>Lists:</b> <see cref="ISealedFgaService.ListObjectsAsync{TObjId}" />,
+///         <see cref="ISealedFgaService.StreamListObjectsAsync{TObjId}" /> and the <c>[FgaAuthorizeList]</c>
+///         binder (on its default <c>Normal</c> verdict) ask <see cref="GetListOptionsAsync{TObjId}" />
+///         instead, since a list has no concrete object to key on. Its default returns <c>null</c>, so a
+///         provider that only implements the check hook leaves lists unchanged.
+///         <see cref="ISealedFgaService.ListUsersAsync{TObjId,TUserId}" /> consults neither hook.
 ///     </para>
 /// </summary>
 public interface ISealedFgaAmbientOptionsProvider {
@@ -47,4 +47,21 @@ public interface ISealedFgaAmbientOptionsProvider {
         TObjId objectId,
         CancellationToken cancellationToken = default
     ) where TObjId : ISealedFgaTypeId<TObjId>;
+
+    /// <summary>
+    ///     Returns the per-call options (contextual tuples / consistency) to apply to one list-shaped
+    ///     operation — <c>ListObjects</c>, its streamed variant, or the list binder — or <c>null</c> for
+    ///     none. Merged exactly like the check options: contextual tuples are unioned with the per-call
+    ///     ones, an explicit per-call consistency wins.
+    /// </summary>
+    /// <param name="user">The subject whose objects are listed.</param>
+    /// <param name="relation">The relation being listed (bound to the object type).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <typeparam name="TObjId">The listed object ID type.</typeparam>
+    ValueTask<SealedFgaQueryOptions?> GetListOptionsAsync<TObjId>(
+        ISealedFgaUser user,
+        ISealedFgaRelation<TObjId> relation,
+        CancellationToken cancellationToken = default
+    ) where TObjId : ISealedFgaTypeId<TObjId>
+        => ValueTask.FromResult<SealedFgaQueryOptions?>(null);
 }

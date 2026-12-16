@@ -13,6 +13,17 @@ public static class IdUtil {
 
     public static string GetNameByIdType(Type idType) => IdTypeToNameMap[idType];
 
+    /// <summary>Reverse lookup of <see cref="RegisterIdType" />: the ID type registered for an OpenFGA type name.</summary>
+    internal static Type? FindIdTypeByName(string typeName) {
+        foreach (var (idType, name) in IdTypeToNameMap) {
+            if (name == typeName) {
+                return idType;
+            }
+        }
+
+        return null;
+    }
+
     public static void RegisterIdTypeParseMethod(Type idType, Func<string, object> parseMethod)
         => IdTypeToParseMethodMap[idType] = parseMethod;
 

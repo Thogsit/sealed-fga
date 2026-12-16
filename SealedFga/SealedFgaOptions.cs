@@ -220,4 +220,12 @@ public class SealedFgaOptions {
     ///     this applies only to list operations.
     /// </summary>
     public ConsistencyPreference? DefaultListConsistency { get; set; }
+
+    /// <summary>
+    ///     The OpenFGA server's <c>ListObjects</c> result cap (its <c>--listObjects-max-results</c>
+    ///     flag, default 1000). OpenFGA truncates at this size without saying so, so a non-streamed
+    ///     list returning exactly this many objects logs a warning. Set it to the server's value;
+    ///     <c>0</c> disables the warning. <c>StreamListObjectsAsync</c> is not capped.
+    /// </summary>
+    public int ListObjectsMaxResults { get; set; } = 1000;
 }

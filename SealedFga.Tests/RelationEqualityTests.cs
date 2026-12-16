@@ -10,6 +10,7 @@ namespace SealedFga.Tests;
 ///     Value-equality contract of <see cref="SealedFgaRelation" />: a relation parsed from its string equals the
 ///     generated constant, so relations work as set and dictionary keys.
 /// </summary>
+[Collection(GlobalCollection.Name)]
 public class RelationEqualityTests {
     private sealed class OtherRelation(string val) : SealedFgaRelation(val), ISealedFgaRelation<TestObjectId>;
 

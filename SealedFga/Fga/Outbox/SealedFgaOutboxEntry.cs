@@ -50,6 +50,15 @@ public class SealedFgaOutboxEntry {
     /// <summary>The OpenFGA type name of the target (for the command operations).</summary>
     public string? TypeName { get; set; }
 
+    /// <summary>
+    ///     The authorization model of the service instance that enqueued the row; the drainer applies
+    ///     the row against this model rather than its own, so a drainer running a different model
+    ///     version during a rolling deploy still writes it as its producer intended. <c>null</c> (rows
+    ///     from before this column existed, or a producer whose client pins no model) uses the
+    ///     drainer's configured model. Stamped by <see cref="SealedFgaOutboxModelIdInterceptor" />.
+    /// </summary>
+    public string? AuthorizationModelId { get; set; }
+
     // --- Processing bookkeeping ---
 
     /// <summary>Number of failed apply attempts so far.</summary>

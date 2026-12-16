@@ -83,9 +83,29 @@ public static class SealedFgaOutboxStatsExtensions {
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The number of rows requeued.</returns>
+    public static Task<int> RequeueParkedSealedFgaOutboxRowsAsync(
+        this DbContext context,
+        int maxAttempts,
+        CancellationToken ct = default
+    ) => RequeueParkedSealedFgaOutboxRowsAsync(context, maxAttempts, clearAuthorizationModelId: false, ct);
+
+    /// <summary>
+    ///     <inheritdoc cref="RequeueParkedSealedFgaOutboxRowsAsync(DbContext,int,CancellationToken)" />
+    ///     With <paramref name="clearAuthorizationModelId" />, the rows also drop their stored
+    ///     <see cref="SealedFgaOutboxEntry.AuthorizationModelId" /> and are retried against the drainer's
+    ///     own model — for rows parked because the model they were stamped with is not in the store.
+    /// </summary>
+    /// <param name="context">The DbContext hosting the outbox table.</param>
+    /// <param name="maxAttempts">
+    ///     The parked threshold — pass the configured <see cref="SealedFgaOptions.OutboxMaxAttempts" />.
+    /// </param>
+    /// <param name="clearAuthorizationModelId">Whether to also clear the rows' stored model id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The number of rows requeued.</returns>
     public static async Task<int> RequeueParkedSealedFgaOutboxRowsAsync(
         this DbContext context,
         int maxAttempts,
+        bool clearAuthorizationModelId,
         CancellationToken ct = default
     ) {
         var parked = context.Set<SealedFgaOutboxEntry>()
@@ -93,16 +113,26 @@ public static class SealedFgaOutboxStatsExtensions {
 
         // Relational: a set-based update that leaves the caller's own pending changes unsaved.
         if (context.Database.IsRelational()) {
-            return await parked.ExecuteUpdateAsync(
-                s => s.SetProperty(e => e.Attempts, 0).SetProperty(e => e.NextAttemptUtc, (DateTime?) null),
-                ct
-            );
+            return clearAuthorizationModelId
+                ? await parked.ExecuteUpdateAsync(
+                    s => s.SetProperty(e => e.Attempts, 0)
+                          .SetProperty(e => e.NextAttemptUtc, (DateTime?) null)
+                          .SetProperty(e => e.AuthorizationModelId, (string?) null),
+                    ct
+                )
+                : await parked.ExecuteUpdateAsync(
+                    s => s.SetProperty(e => e.Attempts, 0).SetProperty(e => e.NextAttemptUtc, (DateTime?) null),
+                    ct
+                );
         }
 
         var rows = await parked.ToListAsync(ct);
         foreach (var row in rows) {
             row.Attempts = 0;
             row.NextAttemptUtc = null;
+            if (clearAuthorizationModelId) {
+                row.AuthorizationModelId = null;
+            }
         }
 
         await context.SaveChangesAsync(ct);
