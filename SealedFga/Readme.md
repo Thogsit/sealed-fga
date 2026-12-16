@@ -332,13 +332,24 @@ assembled.
 
 Outbox visibility: `db.GetSealedFgaOutboxStatsAsync()` returns pending/parked counts and
 oldest-pending age, and `SealedFgaOutboxHealthCheck<TDbContext>` is an opt-in
-`IHealthCheck` (`builder.Services.AddHealthChecks().AddCheck<...>`).
+`IHealthCheck` (`builder.Services.AddHealthChecks().AddCheck<...>`). Rows that park are also
+counted on the `sealedfga.outbox.rows.parked` counter of the `SealedFga.Outbox` meter
+(`SealedFgaOutboxMetrics.MeterName`).
+
+Each row stores the authorization model id of the `OpenFgaClient` that enqueued it, and the drainer
+writes the row against that model rather than its own. During a rolling deploy a drainer on the
+previous model therefore still applies rows that use relations only the new model has. Rows without
+a stored id (enqueued before the column existed, or by a client that pins no model) use the
+drainer's model; `DeleteAllForObject` purges always use the drainer's model. Only a drainer on 0.9.0
+or later reads the stored id, so the guarantee holds once every replica that can take the drainer
+lease is upgraded.
 
 A row is **parked** only after OpenFGA has rejected it `OutboxMaxAttempts` times (a tuple the
 model does not accept). An unreachable or failing OpenFGA never parks anything — those rows are
 retried with backoff until it is back. A parked row is a change that never reached OpenFGA; for a
 delete that means access that is still granted, so treat `ParkedCount > 0` as an alert and, once
-the cause is fixed, call `db.RequeueParkedSealedFgaOutboxRowsAsync(maxAttempts)`.
+the cause is fixed, call `db.RequeueParkedSealedFgaOutboxRowsAsync(maxAttempts)`. Pass
+`clearAuthorizationModelId: true` for rows parked because their stored model is not in the store.
 
 ## Manual steps (by design)
 
@@ -351,7 +362,8 @@ These remain your responsibility — SealedFGA does not provision infrastructure
    (default `open_fga_user`) whose value is the OpenFGA subject, e.g. `user:<id>`.
 3. **Add an EF migration for the outbox** (`SealedFgaOutbox` table) on relational providers — the
    `SealedFgaOutboxEntry` entity is added to your model automatically, but the table still needs a
-   migration.
+   migration — and a new one after upgrading to a version that changes the outbox (0.9.0 adds the
+   nullable `AuthorizationModelId` column; apply it before deploying code that writes it).
 
 ## Batch checks by type name
 
@@ -378,3 +390,22 @@ the service/OpenFGA determines their result or error. Service exceptions propaga
 sequentially, so a later parsing or service error can occur after an earlier group has completed.
 Ambient consistency follows the existing batch API: explicit per-call consistency applies to the
 whole batch; ambient contextual tuples are resolved per object.
+
+## Listing objects
+
+`ListObjectsAsync` returns at most the server's `ListObjects` cap (OpenFGA's
+`--listObjects-max-results`, default 1000) and OpenFGA truncates without saying so. Set
+`SealedFgaOptions.ListObjectsMaxResults` to the server's value: a list that returns exactly that many
+objects logs a warning. `StreamListObjectsAsync` uses OpenFGA's streamed endpoint and is not capped:
+
+```csharp
+await foreach (var widgetId in service.StreamListObjectsAsync(userId, WidgetEntityIdPermissions.can_view, cancellationToken: ct)) {
+    // ...
+}
+```
+
+An `ISealedFgaAmbientOptionsProvider` can contribute to lists through `GetListOptionsAsync`, the
+list counterpart of `GetCheckOptionsAsync`. It applies to `ListObjectsAsync`, `StreamListObjectsAsync`
+and `[FgaAuthorizeList]` bindings on a `Normal` verdict, merged like the check options (contextual
+tuples unioned, explicit consistency wins). The default implementation returns `null`, so existing
+providers do not change list results.

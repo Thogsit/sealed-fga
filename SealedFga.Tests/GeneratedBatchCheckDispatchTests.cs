@@ -222,6 +222,14 @@ public sealed class GeneratedBatchCheckDispatchTests : IDisposable {
         )
             where TObjId : ISealedFgaTypeId<TObjId> => throw new NotSupportedException();
 
+        public IAsyncEnumerable<TObjId> StreamListObjectsAsync<TObjId>(
+            ISealedFgaUser user,
+            ISealedFgaRelation<TObjId> relation,
+            SealedFgaQueryOptions? queryOptions = null,
+            CancellationToken cancellationToken = new()
+        )
+            where TObjId : ISealedFgaTypeId<TObjId> => throw new NotSupportedException();
+
         public Task<SealedFgaListUsersResult<TUserId>> ListUsersAsync<TObjId, TUserId>(
             TObjId objectId,
             ISealedFgaRelation<TObjId> relation,

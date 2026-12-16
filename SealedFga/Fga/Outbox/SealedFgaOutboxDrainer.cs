@@ -197,6 +197,10 @@ public static class SealedFgaOutboxDrainer {
                 : Math.Min(row.Attempts + 1, Math.Max(0, maxAttempts - 1));
             row.LastError = error;
             row.NextAttemptUtc = now.Add(ComputeBackoff(row.Attempts));
+            if (row.Attempts == maxAttempts) {
+                SealedFgaOutboxMetrics.RowsParked.Add(1);
+            }
+
             foreach (var entity in OutboxEntryMatching.IsFence(row)
                          ? [row.TargetId!]
                          : OutboxEntryMatching.EntitiesOf(row)) {
@@ -235,55 +239,10 @@ public static class SealedFgaOutboxDrainer {
                 }
             }
 
-            if (applyRows.Count > 0) {
-                var writes = applyRows
-                            .Where(r => r.OperationType == SealedFgaOutboxOperationType.WriteTuple)
-                            .Select(ToTupleKey)
-                            .ToList();
-                var deletes = applyRows
-                             .Where(r => r.OperationType == SealedFgaOutboxOperationType.DeleteTuple)
-                             .Select(ToTupleKey)
-                             .ToList();
-
-                try {
-                    var failures = await fgaService.WriteAndDeleteTuplesWithOutcomesAsync(writes, deletes, ct);
-                    var failedKeys = failures
-                                    .Select(f => ((string?) f.TupleKey.User, (string?) f.TupleKey.Relation,
-                                                  (string?) f.TupleKey.Object))
-                                    .ToHashSet();
-                    // The SDK attributes failures per CHUNK, not per tuple: one server-rejected
-                    // tuple blames its whole chunk. When a validation error is involved (a poison
-                    // tuple, not a down server), isolate it by re-applying the blamed tuples one
-                    // by one — writes are idempotent server-side — so innocent chunk-mates don't park with it.
-                    var isolatePoison = applyRows.Count > 1
-                                        && failures.Any(f => f.Error is FgaApiValidationError);
-                    foreach (var row in applyRows) {
-                        if (failedKeys.Contains(OutboxEntryMatching.KeyOf(row))) {
-                            if (isolatePoison) {
-                                await ApplySingleRowAsync(row, fgaService, now, MarkFailed, ct);
-                            } else {
-                                var failure = failures.First(f => f.TupleKey.User == row.TupleUser
-                                                                  && f.TupleKey.Relation == row.TupleRelation
-                                                                  && f.TupleKey.Object == row.TupleObject);
-                                MarkFailed(
-                                    row,
-                                    failure.Error?.Message ?? "OpenFGA write failed.",
-                                    IsRejection(failure.Error)
-                                );
-                            }
-                        } else {
-                            MarkProcessed(row, now);
-                        }
-
-                        changed++;
-                    }
-                } catch (Exception ex) when (ex is not OperationCanceledException) {
-                    // Request-level failure (transport/auth/...): every row in the group failed.
-                    foreach (var row in applyRows) {
-                        MarkFailed(row, ex.Message, IsRejection(ex));
-                        changed++;
-                    }
-                }
+            // Each row is written against the model its producer ran (null: the client's own), so
+            // one segment can need several requests.
+            foreach (var group in applyRows.GroupBy(r => r.AuthorizationModelId)) {
+                changed += await ApplyRowGroupAsync(group.ToList(), group.Key, fgaService, now, MarkFailed, ct);
             }
 
             if (segment.Fence != null) {
@@ -313,6 +272,77 @@ public static class SealedFgaOutboxDrainer {
     }
 
     /// <summary>
+    ///     Applies one segment's live tuple rows that share an authorization model as a batched write,
+    ///     mapping per-tuple failures back to their rows.
+    /// </summary>
+    /// <returns>The number of rows whose state changed (all of them).</returns>
+    private static async Task<int> ApplyRowGroupAsync(
+        List<SealedFgaOutboxEntry> applyRows,
+        string? authorizationModelId,
+        SealedFgaService fgaService,
+        DateTime now,
+        Action<SealedFgaOutboxEntry, string, bool> markFailed,
+        CancellationToken ct
+    ) {
+        var changed = 0;
+        var writes = applyRows
+                    .Where(r => r.OperationType == SealedFgaOutboxOperationType.WriteTuple)
+                    .Select(ToTupleKey)
+                    .ToList();
+        var deletes = applyRows
+                     .Where(r => r.OperationType == SealedFgaOutboxOperationType.DeleteTuple)
+                     .Select(ToTupleKey)
+                     .ToList();
+
+        try {
+            var failures = await fgaService.WriteAndDeleteTuplesWithOutcomesAsync(
+                writes,
+                deletes,
+                ct,
+                authorizationModelId
+            );
+            var failedKeys = failures
+                            .Select(f => ((string?) f.TupleKey.User, (string?) f.TupleKey.Relation,
+                                          (string?) f.TupleKey.Object))
+                            .ToHashSet();
+            // The SDK attributes failures per CHUNK, not per tuple: one server-rejected
+            // tuple blames its whole chunk. When a validation error is involved (a poison
+            // tuple, not a down server), isolate it by re-applying the blamed tuples one
+            // by one — writes are idempotent server-side — so innocent chunk-mates don't park with it.
+            var isolatePoison = applyRows.Count > 1
+                                && failures.Any(f => f.Error is FgaApiValidationError);
+            foreach (var row in applyRows) {
+                if (failedKeys.Contains(OutboxEntryMatching.KeyOf(row))) {
+                    if (isolatePoison) {
+                        await ApplySingleRowAsync(row, fgaService, now, markFailed, ct);
+                    } else {
+                        var failure = failures.First(f => f.TupleKey.User == row.TupleUser
+                                                          && f.TupleKey.Relation == row.TupleRelation
+                                                          && f.TupleKey.Object == row.TupleObject);
+                        markFailed(
+                            row,
+                            failure.Error?.Message ?? "OpenFGA write failed.",
+                            IsRejection(failure.Error)
+                        );
+                    }
+                } else {
+                    MarkProcessed(row, now);
+                }
+
+                changed++;
+            }
+        } catch (Exception ex) when (ex is not OperationCanceledException) {
+            // Request-level failure (transport/auth/...): every row in the group failed.
+            foreach (var row in applyRows) {
+                markFailed(row, ex.Message, IsRejection(ex));
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
     ///     Applies one tuple row in its own write request for exact failure attribution (the
     ///     poison-isolation path).
     /// </summary>
@@ -328,7 +358,8 @@ public static class SealedFgaOutboxDrainer {
             var single = await fgaService.WriteAndDeleteTuplesWithOutcomesAsync(
                 isWrite ? [ToTupleKey(row)] : [],
                 isWrite ? [] : [ToTupleKey(row)],
-                ct
+                ct,
+                row.AuthorizationModelId
             );
             if (single.Count == 0) {
                 MarkProcessed(row, now);

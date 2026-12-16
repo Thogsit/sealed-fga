@@ -111,6 +111,29 @@ sequentially, so a later parsing or service error can occur after an earlier gro
 Ambient consistency follows the existing batch API: explicit per-call consistency applies to the
 whole batch; ambient contextual tuples are resolved per object.
 
+## Listing objects
+
+`ListObjectsAsync` returns at most the server's `ListObjects` cap (OpenFGA's
+`--listObjects-max-results`, default 1000) and OpenFGA truncates without saying so. Set
+`SealedFgaOptions.ListObjectsMaxResults` to the server's value: a list that returns exactly that many
+objects logs a warning. `StreamListObjectsAsync` uses OpenFGA's streamed endpoint and is not capped:
+
+```csharp
+await foreach (var widgetId in service.StreamListObjectsAsync(userId, WidgetEntityIdPermissions.can_view, cancellationToken: ct)) {
+    // ...
+}
+```
+
+An `ISealedFgaAmbientOptionsProvider` can contribute to lists through `GetListOptionsAsync`, the
+list counterpart of `GetCheckOptionsAsync`. It applies to `ListObjectsAsync`, `StreamListObjectsAsync`
+and `[FgaAuthorizeList]` bindings on a `Normal` verdict, merged like the check options (contextual
+tuples unioned, explicit consistency wins). The default implementation returns `null`, so existing
+providers do not change list results.
+
+## Upgrading
+
+Release notes, including schema changes that need an EF migration, are in [`CHANGELOG.md`](CHANGELOG.md).
+
 ## License
 
 MIT — see [LICENSE](./LICENSE). The vendored [openfga-language](./openfga-language) directory

@@ -92,6 +92,25 @@ public interface ISealedFgaService {
         where TObjId : ISealedFgaTypeId<TObjId>;
 
     /// <summary>
+    ///     Streams the objects a user has a specific relation to, using OpenFGA's streamed
+    ///     <c>ListObjects</c>. Unlike <see cref="ListObjectsAsync{TObjId}" /> it is not capped at the
+    ///     server's <c>ListObjects</c> max-results limit, and yields each ID as the server finds it.
+    /// </summary>
+    /// <param name="user">The user to check (strongly typed)</param>
+    /// <param name="relation">The relation to check</param>
+    /// <param name="queryOptions">Optional per-call options (contextual tuples, consistency)</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <typeparam name="TObjId">The object ID type</typeparam>
+    /// <returns>The strongly typed object IDs, in server order.</returns>
+    IAsyncEnumerable<TObjId> StreamListObjectsAsync<TObjId>(
+        ISealedFgaUser user,
+        ISealedFgaRelation<TObjId> relation,
+        SealedFgaQueryOptions? queryOptions = null,
+        CancellationToken cancellationToken = new()
+    )
+        where TObjId : ISealedFgaTypeId<TObjId>;
+
+    /// <summary>
     ///     Lists the subjects of a given user type that have a relation to an object, returning
     ///     strongly typed IDs. Single-shot: OpenFGA's <c>ListUsers</c> is not paginated (no
     ///     continuation token), so the response is complete.

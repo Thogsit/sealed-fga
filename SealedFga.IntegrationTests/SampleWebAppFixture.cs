@@ -49,6 +49,9 @@ public sealed class SampleWebAppFixture : IAsyncLifetime {
 
     public HttpClient CreateClient() => _factory.CreateClient();
 
+    /// <summary>The sample app's root service provider (the host is started).</summary>
+    public System.IServiceProvider Services => _factory.Services;
+
     public async ValueTask InitializeAsync() {
         await _container.StartAsync();
         ApiUrl = $"http://{_container.Hostname}:{_container.GetMappedPublicPort(8080)}";

@@ -113,11 +113,19 @@ public class SealedFgaEntityListModelBinder(Type dbContextType)
             if (verdict.Kind == SealedFgaListVerdict.VerdictKind.ScopedToIds) {
                 rawObjectIds = verdict.ObjectIds!;
             } else {
+                // The ambient list hook applies here exactly as on a typed ListObjectsAsync call.
+                var listOptions = await sealedFgaService.ResolveEffectiveListOptionsAsync(
+                    idType,
+                    openFgaRawUserString,
+                    attr.Relation,
+                    verdict.Options,
+                    context.HttpContext.RequestAborted
+                );
                 var authorizedObjectStrings = await sealedFgaService.ListObjectsAsync(
                     openFgaRawUserString,
                     attr.Relation,
                     openFgaTypeName,
-                    verdict.Options,
+                    listOptions,
                     context.HttpContext.RequestAborted
                 );
 
